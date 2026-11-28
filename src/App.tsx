@@ -279,7 +279,7 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Actions (Cloud Backup + PWA Install + Primary Upload CTA) */}
-          <div className="grid grid-cols-2 items-stretch gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <CloudBackupControl
               cloud={cloud}
               examCount={archive.exams.length}
@@ -288,19 +288,19 @@ export default function App() {
             <PWAInstallButton />
             <button type="button"
               onClick={() => setScan({ loaded: true, open: true })}
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 sm:w-auto py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
               <ScanLine className="size-4" />
               <span className="hidden sm:inline">Fotoğraftan PDF</span>
-              <span className="sm:hidden">Tara</span>
+              <span className="sr-only">Tara</span>
             </button>
             <button
               type="button"
               onClick={() => setIsUploadOpen(true)}
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 sm:gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1 sm:gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-2 sm:w-auto sm:px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
             >
               <FileUp className="h-4 w-4" />
               <span className="hidden sm:inline">PDF / Excel Yükle</span>
-              <span className="sm:hidden">Yükle</span>
+              <span className="sr-only">Yükle</span>
             </button>
           </div>
         </div>
