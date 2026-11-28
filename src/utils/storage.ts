@@ -363,7 +363,8 @@ export function clearArchiveState(): void {
 
 export function mergeExamBundle(
   prev: ExamArchiveState,
-  bundle: ParsedExamBundle
+  bundle: ParsedExamBundle,
+  targetExamId?: string
 ): { nextState: ExamArchiveState; matchedCount: number; newStudentsCount: number } {
   // Always start from a clean deduplicated baseline
   const baseline = deduplicateArchiveState(prev).state;
@@ -371,10 +372,9 @@ export function mergeExamBundle(
   const nextOrder =
     existingExams.length > 0 ? Math.max(...existingExams.map((e) => e.examOrder)) + 1 : 1;
 
-  const examMeta = {
-    ...bundle.examMeta,
-    examOrder: nextOrder,
-  };
+  const target = targetExamId ? existingExams.find(e => e.id === targetExamId) : undefined;
+  if (targetExamId && !target) throw new Error('Seçilen deneme bulunamadı.');
+  const examMeta = target ?? { ...bundle.examMeta, examOrder: nextOrder };
 
   const studentMap = new Map<string, StudentProfile>();
   const exactNameIndex = new Map<string, string>();
@@ -442,8 +442,12 @@ export function mergeExamBundle(
       }
       existing.sinif = pickBetterClass(existing.sinif, cleanSinif);
       existing.name = pickBetterName(existing.name, item.name);
-      existing.exams = existing.exams.filter((e) => e.examId !== examMeta.id);
-      existing.exams.push(updatedRecord);
+      const old = existing.exams.find(e => e.examId === examMeta.id);
+      existing.exams = existing.exams.filter(e => e.examId !== examMeta.id);
+      if (old && target) {
+        const preferred = isAttendedExamRecord(updatedRecord) ? updatedRecord : old;
+        existing.exams.push({ ...preferred, kazanimlar: updatedRecord.kazanimlar.length ? updatedRecord.kazanimlar : old.kazanimlar });
+      } else existing.exams.push(updatedRecord);
     } else {
       newStudentsCount += 1;
       let newId = buildStudentKey(item.numara, item.name, cleanSinif);
@@ -464,7 +468,7 @@ export function mergeExamBundle(
   }
 
   const rawNextState: ExamArchiveState = {
-    exams: [...existingExams, examMeta],
+    exams: target ? existingExams : [...existingExams, examMeta],
     students: Array.from(studentMap.values()),
   };
 
