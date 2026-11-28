@@ -1,3 +1,4 @@
+import { resultFileId } from '../utils/examImport';
 import React, { useRef, useState } from 'react';
 import {
   FileUp,
@@ -17,22 +18,15 @@ interface UploadModalProps {
   isOpen: boolean;
   replacementExam?: ExamMeta;
   onClose: () => void;
-  onBundlesParsed: (bundles: ParsedExamBundle[]) => {
-    totalRecords: number;
-    matchedCount: number;
-    newStudentsCount: number;
-    examCount: number;
-  };
+  onBundlesParsed: (bundles: ParsedExamBundle[]) => Promise<UploadResultSummary>;
   nextExamOrder: number;
 }
 
 interface UploadResultSummary {
-  examCount: number;
+  added: number;
+  updated: number;
+  duplicates: number;
   totalRecords: number;
-  matchedCount: number;
-  newStudentsCount: number;
-  fileNames: string[];
-  warnings: Array<{ fileName: string; message: string }>;
 }
 
 function isExcelFile(file: File): boolean {
@@ -88,11 +82,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       setSelectedFiles(supported);
       return;
     }
-    setSelectedFiles((prev) => {
-      const existingNames = new Set(prev.map((p) => `${p.name}_${p.size}`));
-      const uniqueNew = supported.filter((f) => !existingNames.has(`${f.name}_${f.size}`));
-      return [...prev, ...uniqueNew];
-    });
+    setSelectedFiles((prev) => [...prev, ...supported]);
   };
 
   const removeFile = (index: number) => {
@@ -110,6 +100,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       for (let i = 0; i < selectedFiles.length; i++) {
         const file = selectedFiles[i];
         const buffer = await file.arrayBuffer();
+        const id = await resultFileId(buffer);
         const customName =
           selectedFiles.length === 1 && customExamName.trim() ? customExamName.trim() : undefined;
 
@@ -121,7 +112,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             examDate,
             examOrder: nextExamOrder + i,
           });
-          bundles.push(bundle);
+          bundles.push({ ...bundle, examMeta: { ...bundle.examMeta, id } });
           setProgressPct(Math.round(((i + 1) / selectedFiles.length) * 100));
         } else {
           setProgressText(`"${file.name}" okunuyor...`);
@@ -136,17 +127,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               setProgressText(`${file.name} · Sayfa ${cur} / ${total}`);
             },
           });
-          bundles.push(bundle);
+          bundles.push({ ...bundle, examMeta: { ...bundle.examMeta, id } });
         }
       }
 
-      const stats = onBundlesParsed(bundles);
-      setResultSummary({
-        ...stats,
-        fileNames: selectedFiles.map((f) => f.name),
-        warnings: bundles.flatMap(({ examMeta, warnings }) =>
-          (warnings ?? []).map((message) => ({ fileName: examMeta.fileName, message }))),
-      });
+      setResultSummary(await onBundlesParsed(bundles));
       setSelectedFiles([]);
       setCustomExamName('');
       setExamDate('');
@@ -381,24 +366,16 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5 text-sm text-emerald-900">
               <div className="flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                {replacementExam ? 'Denemenin sonuçları güncellendi' : `${resultSummary.examCount} deneme başarıyla arşive eklendi`}
+                {resultSummary.added || resultSummary.updated ? 'Aktarım tamamlandı' : 'Deneme arşivde zaten kayıtlı'}
               </div>
               <p className="mt-1 text-xs text-emerald-800 tabular-nums">
-                Toplam {resultSummary.totalRecords} öğrenci kaydı işlendi ·{' '}
-                {resultSummary.matchedCount} mevcut öğrenci eşleştirildi ·{' '}
-                {resultSummary.newStudentsCount} yeni öğrenci kartı oluşturuldu.
+                {resultSummary.added} yeni deneme · {resultSummary.updated} güncellenen deneme ·{' '}
+                {resultSummary.duplicates} mükerrer dosya atlandı.
               </p>
-              <p className="mt-1 text-[11px] text-emerald-700">
-                Önceki ve sonraki deneme karşılaştırmaları tüm öğrenci kartlarında ve Genel Bakış ekranında güncellendi.
-              </p>
+              {resultSummary.totalRecords > 0 && (
+                <p className="mt-1 text-xs text-emerald-800">{resultSummary.totalRecords} öğrenci kaydı işlendi.</p>
+              )}
             </div>
-          )}
-          {resultSummary && resultSummary.warnings.length > 0 && (
-            <ul role="status" className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              {resultSummary.warnings.map(({ fileName, message }, index) => (
-                <li key={index} className="break-words"><strong>{fileName}</strong> · {message}</li>
-              ))}
-            </ul>
           )}
         </div>
 

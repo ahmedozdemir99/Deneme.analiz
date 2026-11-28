@@ -1,3 +1,4 @@
+import { importExamBundle, withUploadLock } from './utils/examImport';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   FileUp,
@@ -19,7 +20,6 @@ import {
   deleteExamFromState,
   EMPTY_ARCHIVE_STATE,
   loadArchiveState,
-  mergeExamBundle,
   renameExamInState,
   replacePdfExamInState,
   saveArchiveState,
@@ -89,48 +89,53 @@ export default function App() {
   }, [archive.students, selectedStudentId]);
 
   const handleBundlesParsed = useCallback(
-    (bundles: ParsedExamBundle[]) => {
+    (bundles: ParsedExamBundle[]) => withUploadLock('full', () => {
       if (replacementExamId && bundles.length !== 1) {
         throw new Error('Denemeyi yeniden okumak için tek PDF dosyası seçin.');
       }
-      let current = archive;
+      let current = loadArchiveState(false) ?? archive;
+      const changed = new Set<string>();
+      let focus: string | undefined;
       let totalRecords = 0;
-      let totalMatched = 0;
-      let totalNew = 0;
+      let added = 0;
+      let updated = 0;
+      let duplicates = 0;
 
-      for (const b of bundles) {
-        const res = replacementExamId
-          ? replacePdfExamInState(current, replacementExamId, b)
-          : mergeExamBundle(current, b);
-        current = res.nextState;
-        totalRecords += current.exams.find((exam) => exam.id === (replacementExamId ?? b.examMeta.id))?.studentCount ?? 0;
-        totalMatched += res.matchedCount;
-        totalNew += res.newStudentsCount;
+      for (const bundle of bundles) {
+        if (replacementExamId) {
+          current = replacePdfExamInState(current, replacementExamId, bundle).nextState;
+          focus = replacementExamId;
+          changed.add(replacementExamId);
+          updated++;
+          totalRecords += current.exams.find((exam) => exam.id === replacementExamId)?.studentCount ?? 0;
+          continue;
+        }
+        const result = importExamBundle(current, bundle);
+        current = result.state;
+        focus = result.id;
+        totalRecords += result.count;
+        if (result.status === 'duplicate') duplicates++;
+        else {
+          changed.add(result.id);
+          if (result.status === 'added') added++;
+          else updated++;
+        }
       }
 
-      if (replacementExamId) {
+      if (changed.size) {
         const saved = saveArchiveState(current);
         if (!saved.ok) throw new Error(saved.error);
-        setArchive(current);
-        queueNewExams(current, [replacementExamId]);
-      } else {
-        saveNewExams(current);
+        queueNewExams(current, [...changed]);
       }
-
-      const lastImported = bundles.at(-1);
-      if (lastImported) {
-        setExamFocus({ id: replacementExamId ?? lastImported.examMeta.id });
+      setArchive(current);
+      if (focus) {
+        setExamFocus({ id: focus });
         setSelectedStudentId(null);
         setActiveTab('students');
       }
-      return {
-        totalRecords,
-        matchedCount: totalMatched,
-        newStudentsCount: totalNew,
-        examCount: bundles.length,
-      };
-    },
-    [archive, queueNewExams, replacementExamId, saveNewExams]
+      return { totalRecords, added, updated, duplicates };
+    }),
+    [archive, queueNewExams, replacementExamId]
   );
 
   const handleDeleteExam = useCallback(

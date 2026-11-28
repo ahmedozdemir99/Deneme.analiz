@@ -3,7 +3,8 @@ import { Download, FileUp } from 'lucide-react';
 import { SUBJECT_LIST, SUBJECT_MAP, type SubjectKey } from '../types/exam';
 import { downloadBranchTemplate, parseBranchExcel } from '../utils/branchAnalysis';
 import type { BranchExam } from '../utils/branchHistory';
-import { readBranchExams, updateBranchExams } from '../utils/branchArchive';
+import { resultFileId, withUploadLock } from '../utils/examImport';
+import { importBranchExam, readBranchExams, updateBranchExams } from '../utils/branchArchive';
 import { BranchArchiveControls } from './BranchArchiveControls';
 import { BranchHistory } from './BranchHistory';
 import { BranchReport } from './BranchReport';
@@ -22,6 +23,7 @@ export function BranchAnalysisView() {
   const [classroom, setClassroom] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const filteredExams = useMemo(() => filter === 'all' ? exams : exams.filter((item) => item.subject === filter), [exams, filter]);
   const exam = filteredExams.find((item) => item.id === examId) ?? filteredExams[0];
   const classrooms = useMemo(
@@ -54,16 +56,23 @@ export function BranchAnalysisView() {
           };
           setBusy(true);
           setError('');
+          setNotice('');
           try {
             if (!/\.(pdf|xlsx?|csv)$/i.test(file.name)) throw new Error('PDF, XLSX, XLS veya CSV dosyası seçin.');
             const source = await file.arrayBuffer();
+            const id = await resultFileId(source, `branch_${subject}`);
             const parsed = /\.pdf$/i.test(file.name)
               ? await parseBranchPdf(source, options)
               : parseBranchExcel(source, options, file.name);
-            const item: BranchExam = { id: crypto.randomUUID(), name, date, subject, results: parsed };
-            const next = updateBranchExams((current) => [item, ...current]);
-            setExams(next);
-            setExamId(item.id);
+            const item: BranchExam = { id, name, date, subject, results: parsed };
+            const result = await withUploadLock('branch', () => {
+              const imported = importBranchExam(readBranchExams(), item);
+              if (!imported.duplicate) updateBranchExams(() => imported.exams);
+              return imported;
+            });
+            setExams(result.exams);
+            if (result.duplicate) setNotice('Bu branş denemesi arşivde zaten kayıtlı.');
+            setExamId(result.id);
             if (filter !== 'all') setFilter(subject);
             setClassroom('');
             setFile(null);
@@ -109,6 +118,7 @@ export function BranchAnalysisView() {
               <Download aria-hidden="true" className="size-4 shrink-0" /> Branş Excel şablonu
             </button>
           </div>
+          {notice && <p role="status" className="text-sm font-medium text-slate-700 sm:col-span-2 lg:col-span-3">{notice}</p>}
           {error && <p role="alert" className="text-sm font-medium text-red-700 sm:col-span-2 lg:col-span-3">{error}</p>}
         </form>
       </section>

@@ -1,3 +1,4 @@
+import { matchResult, mergeTopicResults, sameResultScores } from './examImport';
 import { isAttendedExamRecord } from './analytics';
 import { buildStudentKey, examRosterKey, matchSubjectLabel, normalizeClassName, normalizeTurkish } from './examLabels';
 import { branchColumn, branchQuestionColumn, buildBranchResults, readBranchItems, validBranchColumns, type BranchTableColumn, type BranchItems, type BranchOptions, type BranchSourceRow } from './branchAnalysis';
@@ -1605,9 +1606,11 @@ export async function parseExamPdf(
   const uniqueOkulMap = new Map<string, OkulListRow>();
   for (const row of okulListRows) {
     const key = pdfResultKey(row);
-    if (!uniqueOkulMap.has(key)) {
-      uniqueOkulMap.set(key, row);
+    const previous = uniqueOkulMap.get(key);
+    if (previous && !sameResultScores(previous, row)) {
+      throw new Error('PDF sonuç listesinde aynı öğrenci satırı için farklı puanlar bulundu.');
     }
+    if (!previous) uniqueOkulMap.set(key, row);
   }
   const coveredListRows = new Set<string>();
 
@@ -1631,10 +1634,10 @@ export async function parseExamPdf(
   if (sonucPages.length > 0) {
     for (const sp of sonucPages) {
       const key = pdfResultKey(sp);
-      const identity = examRosterKey(sp.numara, sp.name, sp.sinif);
-      const sameIdentity = [...uniqueOkulMap.values()].filter((row) =>
-        examRosterKey(row.numara, row.name, row.sinif) === identity);
-      const listMatch = uniqueOkulMap.get(key) ?? (sameIdentity.length === 1 ? sameIdentity[0] : undefined);
+      const listMatch = uniqueOkulMap.get(key) ?? matchResult(sp, [...uniqueOkulMap.values()]);
+      if (listMatch && sp.subjectRows.size === SUBJECT_LIST.length && !sameResultScores(sp, listMatch)) {
+        throw new Error('PDF’deki sıralı liste ile öğrenci karnesindeki sonuçlar uyuşmuyor. Dosya eklenmedi.');
+      }
 
       // Prefer OKUL NET LISTESI name if SONUÇ BELGESİ dropped a glyph (e.g. "ALİ AVCIO LU" -> "ALİ AVCIOĞLU")
       const cleanName =
@@ -1766,10 +1769,10 @@ export async function parseExamPdf(
       dedupedRecordsMap.set(dedupKey, item);
     } else {
       // Merge kazanımlar and keep the fuller/higher-info record
-      const mergedKazanimlar =
-        prev.record.kazanimlar.length >= item.record.kazanimlar.length
-          ? prev.record.kazanimlar
-          : item.record.kazanimlar;
+      if (!sameResultScores(prev.record, item.record)) {
+        throw new Error('PDF’de aynı öğrenci satırı için birbiriyle uyuşmayan sonuçlar var. Dosya eklenmedi.');
+      }
+      const mergedKazanimlar = mergeTopicResults(prev.record.kazanimlar, item.record.kazanimlar);
       const preferNew =
         (item.record.lgsPuan > 0 && prev.record.lgsPuan === 0) ||
         item.record.kazanimlar.length > prev.record.kazanimlar.length;

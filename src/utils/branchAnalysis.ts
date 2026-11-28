@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { SUBJECT_MAP, type KazanimResult, type SubjectKey } from '../types/exam';
-import { buildStudentKey, matchSubjectLabel, normalizeClassName, normalizeTurkish } from './examLabels';
+import { mergeTopicResults } from './examImport';
+import { examRosterKey, matchSubjectLabel, normalizeClassName, normalizeTurkish } from './examLabels';
 import { parseCellNumber, readResultsWorkbook } from './excelHandler';
 
 export interface BranchOptions {
@@ -99,6 +100,23 @@ export function validBranchColumns(columns: Iterable<BranchTableColumn>) {
   return found.has('name') && (found.has('net') || (found.has('correct') && found.has('incorrect')) || [...found].some((column) => column.startsWith('question:')));
 }
 
+export function mergeBranchResult(previous: BranchResult, incoming: BranchResult): BranchResult {
+  const counts = ['correct', 'incorrect', 'blank'] as const;
+  const conflict = counts.some((key) => previous[key] !== null && incoming[key] !== null && previous[key] !== incoming[key]);
+  const mergedCount = counts.reduce((sum, key) => sum + (previous[key] ?? incoming[key] ?? 0), 0);
+  if (conflict || mergedCount > previous.questionCount || previous.questionCount !== incoming.questionCount ||
+      Math.abs(previous.net - incoming.net) > 0.015 ||
+      Object.entries(incoming.items ?? {}).some(([key, value]) =>
+        previous.items?.[Number(key)] !== undefined && previous.items[Number(key)] !== value)) {
+    throw new Error('Aynı öğrenciye ait branş sonuçları birbiriyle uyuşmuyor.');
+  }
+  const outcomes = mergeTopicResults(previous.outcomes ?? [], incoming.outcomes ?? []);
+  const items = { ...previous.items, ...incoming.items };
+  return { ...previous, correct: previous.correct ?? incoming.correct,
+    incorrect: previous.incorrect ?? incoming.incorrect, blank: previous.blank ?? incoming.blank,
+    outcomes: outcomes.length ? outcomes : undefined, items: Object.keys(items).length ? items : undefined };
+}
+
 export function buildBranchResults(rows: BranchSourceRow[], options: BranchOptions): BranchResult[] {
   if (!Number.isInteger(options.questionCount) || options.questionCount < 1 || options.questionCount > 500) {
     throw new Error('Soru sayısı 1 ile 500 arasında bir tam sayı olmalıdır.');
@@ -136,6 +154,7 @@ export function buildBranchResults(rows: BranchSourceRow[], options: BranchOptio
     const blank = reportedBlank ?? (correct !== null && incorrect !== null ? questionCount - correct - incorrect : null);
     const net = reportedNet ?? (correct !== null && incorrect !== null ? Math.round((correct - incorrect / 3) * 100) / 100 : null);
     if (net === null) {
+      if (/^[1-9]\d*$/.test(row.number?.trim() ?? '') && !marks.length) throw new Error(`${name} satırında okunabilir branş sonucu bulunamadı.`);
       if (marks.length) throw new Error(`${name} satırında eksik soru işareti var. Net veya doğru/yanlış toplamını ekleyin ya da bütün soruları D, Y veya B olarak işaretleyin.`);
       continue;
     }
@@ -143,12 +162,14 @@ export function buildBranchResults(rows: BranchSourceRow[], options: BranchOptio
     const number = row.number?.replace(/\D/g, '') ?? '';
     const providedClassroom = row.classroom?.trim() || options.defaultClassroom?.trim();
     const classroom = providedClassroom ? normalizeClassName(providedClassroom) : '';
-    const key = buildStudentKey(number, name, classroom);
+    const key = examRosterKey(number, name, classroom);
     const outcome = row.outcomes?.filter((item) => item.subject === options.subject) ?? outcomesFromItems(items, row.itemTopics, options.subject);
-    if (!results.has(key)) results.set(key, {
+    const result: BranchResult = {
       name, number, classroom, questionCount, correct, incorrect, blank, net,
       outcomes: outcome.length ? outcome : undefined, items: marks.length ? items : undefined,
-    });
+    };
+    const previous = results.get(key);
+    results.set(key, previous ? mergeBranchResult(previous, result) : result);
   }
   return [...results.values()];
 }
@@ -168,6 +189,7 @@ export function parseBranchExcel(source: ArrayBuffer, options: BranchOptions, fi
       }
     }
   }
+  const imported = new Map<string, BranchResult>();
   for (const sheetName of workbook.SheetNames) {
     if (sheetName === topicSheet) continue;
     const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], { header: 1, defval: '', blankrows: false });
@@ -199,9 +221,16 @@ export function parseBranchExcel(source: ArrayBuffer, options: BranchOptions, fi
         correct: value(row, 'correct'), incorrect: value(row, 'incorrect'), blank: value(row, 'blank'), net: value(row, 'net'),
         items: readBranchItems([...columns].map(([key, index]) => [key, row[index]])), itemTopics,
       })), options);
-      if (results.length) return results;
+      for (const result of results) {
+        const item = { ...result, classroom: result.classroom || (/^\d{1,2}[ ./-]?[A-ZÇĞİÖŞÜ]$/i.test(sheetName) ? normalizeClassName(sheetName) : '') };
+        const key = examRosterKey(item.number, item.name, item.classroom);
+        const previous = imported.get(key);
+        imported.set(key, previous ? mergeBranchResult(previous, item) : item);
+      }
+      break;
     }
   }
+  if (imported.size) return [...imported.values()];
   throw new Error('Öğrenci adıyla birlikte net, doğru/yanlış toplamı veya D/Y/B işaretli soru sütunları bulunamadı.');
 }
 

@@ -1,3 +1,4 @@
+import { sameResultScores } from './examImport';
 import * as XLSX from 'xlsx';
 import {
   ExamArchiveState,
@@ -467,7 +468,12 @@ export async function parseExamExcel(
       subjects[s.key] = makeSubjectScore(s.key, d, y, b, n);
     }
 
-    if (!hasAnyNumeric) continue;
+    if (!hasAnyNumeric) {
+      if (numara !== '0' && !/GIRMEDI|KATILMADI|DEVAMSIZ/.test(normJoined)) {
+        throw new Error('Excel dosyasında öğrenci numarası bulunmasına rağmen ders sonucu okunamayan satır var.');
+      }
+      continue;
+    }
 
     // Parse Toplam
     const sumD = SUBJECT_LIST.reduce((acc, s) => acc + subjects[s.key].dogru, 0);
@@ -559,9 +565,11 @@ export async function parseExamExcel(
   const dedupedExcelMap = new Map<string, ParsedExamBundle['records'][number]>();
   for (const item of records) {
     const key = examRosterKey(item.numara, item.name, item.sinif);
-    if (!dedupedExcelMap.has(key)) {
-      dedupedExcelMap.set(key, item);
+    const previous = dedupedExcelMap.get(key);
+    if (previous && !sameResultScores(previous.record, item.record)) {
+      throw new Error('Excel dosyasında aynı öğrenci için farklı sonuç satırları bulundu.');
     }
+    if (!previous) dedupedExcelMap.set(key, item);
   }
   const uniqueExcelRecords = Array.from(dedupedExcelMap.values());
   records.length = 0;

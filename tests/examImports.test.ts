@@ -1,3 +1,5 @@
+import { importExamBundle } from '../src/utils/examImport';
+import { importBranchExam } from '../src/utils/branchArchive';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -488,6 +490,25 @@ test('text PDF imports branch tables and keeps the complete full-exam roster alo
     assert.deepEqual([topicStudent.record.subjects.tarih.dogru, topicStudent.record.subjects.tarih.yanlis,
       topicStudent.record.subjects.tarih.net, topicStudent.record.toplam.net], [5, 4, 3.67, 14.67]);
     assert.equal(topicStudent.record.kazanimlar.length, 6);
+    const list = {
+      ...topicReport,
+      examMeta: { ...topicReport.examMeta, id: 'school-list', fileName: 'sirali-liste.pdf' },
+      records: topicReport.records.map((item) => ({
+        ...item, numara: '0', record: { ...item.record, kazanimlar: [] },
+      })),
+    };
+    const listImport = importExamBundle(EMPTY_ARCHIVE_STATE, list);
+    assert.equal(listImport.status, 'added');
+    const withTopics = importExamBundle(listImport.state, topicReport);
+    assert.equal(withTopics.status, 'updated');
+    assert.deepEqual(withTopics.state.exams.map(({ id, studentCount }) => [id, studentCount]), [['school-list', 1]]);
+    assert.equal(withTopics.state.students[0].exams[0].kazanimlar.length, 6);
+    assert.equal(importExamBundle(withTopics.state, topicReport).status, 'duplicate');
+    assert.equal(importExamBundle(withTopics.state, list).status, 'duplicate');
+    assert.throws(() => importExamBundle(withTopics.state, {
+      ...topicReport, records: [{ ...topicStudent, record: { ...topicStudent.record, lgsPuan: 260 } }],
+    }), /sonuçları farklı/);
+    assert.throws(() => importExamBundle(withTopics.state, { ...topicReport, warnings: ['Okunamayan sayfa'] }), /Arşiv değiştirilmedi/);
     const reportState = mergeExamBundle(EMPTY_ARCHIVE_STATE, topicReport).nextState;
     assert.equal(aggregateStudentKazanimlar(reportState.students[0]).length, 5);
     assert.deepEqual(buildSchoolKazanimWeaknesses(reportState).map(({ avgSuccessPct }) => avgSuccessPct),
@@ -508,6 +529,13 @@ test('text PDF imports branch tables and keeps the complete full-exam roster alo
     ]), { ...options, questionCount: 4 });
     assert.deepEqual(questionData[0].items, { 1: 'D', 2: 'Y', 3: 'B', 4: 'D' });
     assert.equal(questionData[0].net, 1.67);
+    const branch = { id: 'branch-test', name: 'Matematik 1', date: '2026-11-15', subject: 'matematik', results: questionData } as const;
+    const firstBranch = importBranchExam([], branch);
+    assert.equal(importBranchExam(firstBranch.exams, branch).duplicate, true);
+    assert.throws(() => importBranchExam(firstBranch.exams, {
+      ...branch, results: [{ ...questionData[0], net: 2 }],
+    }), /branş sonuçları birbiriyle uyuşmuyor/);
+
     for (const headers of [
       ['', '', '', '#', 'Anaht', 'Stu', 'Pts', 'Poss'],
       ['', '', '', '# Key', '', 'Stu', 'Pts Poss', ''],

@@ -347,7 +347,7 @@ export function deduplicateArchiveState(state: ExamArchiveState): {
   };
 }
 
-export function loadArchiveState(): ExamArchiveState | null {
+export function loadArchiveState(persistRepairs = true): ExamArchiveState | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
@@ -363,7 +363,7 @@ export function loadArchiveState(): ExamArchiveState | null {
       parsed
     );
     const { state: cleaned, removedDuplicates } = deduplicateArchiveState(archive);
-    if (bundledSamples.length > 0 || removedDuplicates > 0) {
+    if (persistRepairs && (bundledSamples.length > 0 || removedDuplicates > 0)) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
       } catch {

@@ -1,5 +1,6 @@
 import { SUBJECT_MAP, type ExamArchiveState } from '../types/exam';
-import type { BranchResult } from './branchAnalysis';
+import { examRosterKey, normalizeTurkish } from './examLabels';
+import { mergeBranchResult, type BranchResult } from './branchAnalysis';
 import { branchStudentId, type BranchExam } from './branchHistory';
 
 const archiveKey = 'deneme-analiz:branch-exams:v1';
@@ -18,6 +19,30 @@ export function updateBranchExams(update: (exams: BranchExam[]) => BranchExam[])
   const next = update(readBranchExams());
   localStorage.setItem(archiveKey, JSON.stringify(next));
   return next;
+}
+
+export function importBranchExam(exams: BranchExam[], incoming: BranchExam) {
+  const exact = exams.find((exam) => exam.id === incoming.id);
+  const candidates = exact ? [exact] : exams.filter((exam) => exam.subject === incoming.subject &&
+    exam.date === incoming.date && normalizeTurkish(exam.name) === normalizeTurkish(incoming.name));
+  if (candidates.length > 1) throw new Error('Arşivde aynı ada ve tarihe sahip birden fazla branş denemesi var.');
+  const existing = candidates[0];
+  if (!existing) return { exams: [incoming, ...exams], id: incoming.id, duplicate: false };
+  const rowKey = (result: BranchResult) => examRosterKey(result.number, result.name, result.classroom);
+  const results = new Map(existing.results.map((result) => [rowKey(result), result]));
+  const original = [...results.values()];
+  let confirmed = 0;
+  for (const row of incoming.results) {
+    const key = rowKey(row);
+    const previous = results.get(key);
+    if (previous) confirmed++;
+    results.set(key, previous ? mergeBranchResult(previous, row) : row);
+  }
+  if (!confirmed) throw new Error('Arşivde benzer adlı bir branş denemesi var ancak ortak öğrenci sonucu doğrulanamadı.');
+  const merged = [...results.values()];
+  if (JSON.stringify(original) === JSON.stringify(merged)) return { exams, id: existing.id, duplicate: true };
+  return { exams: exams.map((exam) => exam.id === existing.id ? { ...exam, results: merged } : exam),
+    id: existing.id, duplicate: false };
 }
 
 export function removeBranchStudent(exams: BranchExam[], studentId: string, examId?: string) {

@@ -1,0 +1,182 @@
+import { SUBJECT_LIST, type ExamArchiveState, type ExamRanks, type KazanimResult, type ParsedExamBundle, type StudentExamRecord } from '../types/exam';
+import { normalizeClassName, normalizeTurkish } from './examLabels';
+import { deduplicateArchiveState, mergeExamBundle } from './storage';
+
+export async function resultFileId(buffer: ArrayBuffer, prefix = 'exam') {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+  return `${prefix}_${Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export async function withUploadLock<T>(archive: 'full' | 'branch', update: () => T): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    return navigator.locks.request(`deneme-analiz-${archive}-upload`, update);
+  }
+  return update();
+}
+
+interface ResultIdentity {
+  name: string;
+  sinif: string;
+  numara: string;
+  dereceler: ExamRanks;
+}
+
+const validNumber = (value: string) => (value || '').replace(/\D/g, '').replace(/^0+/, '');
+const nameWords = (name: string) => normalizeTurkish(name).split(' ').sort().join(' ');
+const unknownClass = (classroom: string) => !classroom || /(?:^|-)XX$/.test(classroom);
+
+export function matchResult<T extends ResultIdentity>(incoming: ResultIdentity, candidates: readonly T[]): T | undefined {
+  const studentNo = validNumber(incoming.numara);
+  const classroom = incoming.sinif ? normalizeClassName(incoming.sinif) : '';
+  const name = nameWords(incoming.name);
+  const matching = candidates.filter((candidate) => {
+    const otherClass = candidate.sinif ? normalizeClassName(candidate.sinif) : '';
+    const otherNo = validNumber(candidate.numara);
+    return name === nameWords(candidate.name) &&
+      (!studentNo || !otherNo || studentNo === otherNo) &&
+      (classroom === otherClass || unknownClass(classroom) || unknownClass(otherClass));
+  });
+  const rank = incoming.dereceler.okul;
+  const ranked = rank ? matching.filter((row) => row.dereceler.okul === rank) : [];
+  if (ranked.length === 1) return ranked[0];
+  if (matching.length > 1) throw new Error('Bir öğrenci için birden fazla eşleşme bulundu. Okul numaralarını ve sıraları kontrol edin.');
+  return matching[0];
+}
+
+type Scored = Pick<StudentExamRecord, 'subjects' | 'toplam' | 'lgsPuan'>;
+
+export function sameResultScores(a: Scored, b: Scored) {
+  return (!a.lgsPuan || !b.lgsPuan || Math.abs(a.lgsPuan - b.lgsPuan) <= 0.005) &&
+    [...SUBJECT_LIST.map(({ key }) => [a.subjects[key], b.subjects[key]] as const), [a.toplam, b.toplam] as const]
+      .every(([x, y]) => x && y && x.soru === y.soru && x.dogru === y.dogru &&
+        x.yanlis === y.yanlis && x.bos === y.bos && Math.abs(x.net - y.net) <= 0.035);
+}
+
+export function mergeTopicResults(previous: KazanimResult[], incoming: KazanimResult[]): KazanimResult[] {
+  const topicKey = ({ subject, text }: KazanimResult) => `${subject}:${normalizeTurkish(text)}`;
+  const topics = new Map(previous.map((row) => [topicKey(row), row]));
+  let changed = false;
+  for (const row of incoming) {
+    const key = topicKey(row);
+    const existing = topics.get(key);
+    if (existing && (existing.soru !== row.soru || existing.dogru !== row.dogru ||
+      existing.yanlis !== row.yanlis || existing.bos !== row.bos ||
+      existing.basariYuzdesi !== row.basariYuzdesi)) {
+      throw new Error('Aynı öğrenci ve konu için farklı sonuçlar bulundu.');
+    }
+    if (!existing) {
+      topics.set(key, row);
+      changed = true;
+    }
+  }
+  return changed ? [...topics.values()] : previous;
+}
+
+function enrichResult(previous: StudentExamRecord, incoming: StudentExamRecord): StudentExamRecord {
+  const keepValues = <T extends object>(old: T, next: T): T =>
+    ({ ...old, ...Object.fromEntries(Object.entries(next).filter(([key, value]) =>
+      value !== undefined && old[key as keyof T] === undefined)) }) as T;
+  const dereceler = keepValues(previous.dereceler, incoming.dereceler);
+  for (const key of ['sinif', 'okul', 'ilce', 'il', 'genel'] as const) {
+    if (!previous.katilimlar?.[key] && incoming.katilimlar?.[key] && incoming.dereceler[key]) {
+      dereceler[key] = incoming.dereceler[key];
+    }
+  }
+  const subjects = { ...previous.subjects };
+  for (const { key } of SUBJECT_LIST) subjects[key] = keepValues(previous.subjects[key], incoming.subjects[key]);
+  return {
+    ...previous,
+    lgsPuan: previous.lgsPuan || incoming.lgsPuan,
+    okulOrtPuan: previous.okulOrtPuan ?? incoming.okulOrtPuan,
+    genelOrtPuan: previous.genelOrtPuan ?? incoming.genelOrtPuan,
+    dereceler,
+    katilimlar: previous.katilimlar && incoming.katilimlar
+      ? keepValues(previous.katilimlar, incoming.katilimlar)
+      : previous.katilimlar ?? incoming.katilimlar,
+    subjects,
+    toplam: keepValues(previous.toplam, incoming.toplam),
+    kazanimlar: mergeTopicResults(previous.kazanimlar, incoming.kazanimlar),
+  };
+}
+
+export function importExamBundle(current: ExamArchiveState, bundle: ParsedExamBundle) {
+  const incoming = bundle.examMeta;
+  if (bundle.warnings?.length) throw new Error(`${incoming.fileName}: ${bundle.warnings.join(' ')} Arşiv değiştirilmedi.`);
+  if (!bundle.records.length) throw new Error('Aktarılabilecek öğrenci sonucu yok.');
+
+  const school = normalizeTurkish(incoming.schoolName);
+  const exact = current.exams.find((exam) => exam.id === incoming.id);
+  const candidates = exact ? [exact] : current.exams.filter((exam) => {
+    const otherSchool = normalizeTurkish(exam.schoolName);
+    return !exam.isSample && normalizeTurkish(exam.name) === normalizeTurkish(incoming.name) &&
+      exam.examDate === incoming.examDate &&
+      (!school || !otherSchool || school === otherSchool || /OKUL ARSIVI/.test(school) || /OKUL ARSIVI/.test(otherSchool));
+  });
+  const recordsForExam = (examId: string) => current.students.flatMap((student) => {
+    const record = student.exams.find((row) => row.examId === examId);
+    return record ? [{ ...student, record, dereceler: record.dereceler }] : [];
+  });
+  if (!candidates.length) {
+    for (const exam of current.exams) {
+      if (exam.isSample || exam.fileName !== incoming.fileName) continue;
+      const rows = recordsForExam(exam.id);
+      if (!rows.length || rows.length !== bundle.records.length) continue;
+      const confirmed = new Set<string>();
+      for (const item of bundle.records) {
+        const previous = matchResult({ ...item, dereceler: item.record.dereceler }, rows);
+        if (previous && sameResultScores(previous.record, item.record)) confirmed.add(previous.id);
+      }
+      if (confirmed.size === rows.length) candidates.push(exam);
+    }
+  }
+  if (candidates.length > 1) throw new Error('Arşivde bu sınava uyan birden fazla deneme var. Güncellenecek kaydı Deneme Arşivi’nde seçin.');
+  const existing = candidates[0];
+  if (!existing) {
+    const result = mergeExamBundle(current, bundle);
+    const saved = result.nextState.exams.find((exam) => exam.id === incoming.id);
+    if (saved?.studentCount !== bundle.records.length) {
+      throw new Error('Öğrenci satırı sayısı arşivdeki sonuç sayısıyla uyuşmuyor. Dosya eklenmedi.');
+    }
+    return { state: result.nextState, id: incoming.id, status: 'added' as const, count: saved.studentCount };
+  }
+
+  const existingRows = recordsForExam(existing.id);
+  const unmatched: ParsedExamBundle['records'] = [];
+  const changes = new Map<string, StudentExamRecord>();
+  const matched = new Set<string>();
+  for (const item of bundle.records) {
+    const previous = matchResult({ ...item, dereceler: item.record.dereceler }, existingRows);
+    if (!previous) {
+      unmatched.push(item);
+      continue;
+    }
+    if (matched.has(previous.id)) throw new Error('Dosyadaki birden fazla öğrenci satırı aynı arşiv kaydıyla eşleşti.');
+    if (!sameResultScores(previous.record, item.record)) {
+      throw new Error('Dosya arşivdeki denemeye benziyor ancak puan veya ders sonuçları farklı. Kayıtlar değiştirilmedi.');
+    }
+    matched.add(previous.id);
+    const enriched = enrichResult(previous.record, item.record);
+    if (JSON.stringify(enriched) !== JSON.stringify(previous.record)) changes.set(previous.id, enriched);
+  }
+  if (!matched.size || (existing.examDate !== incoming.examDate && unmatched.length)) {
+    throw new Error('Arşivdeki denemenin aynı sınav olduğu doğrulanamadı. Dosya eklenmedi.');
+  }
+  if (!changes.size && !unmatched.length) return { state: current, id: existing.id, status: 'duplicate' as const, count: 0 };
+
+  let next = {
+    ...current,
+    students: current.students.map((student) => {
+      const updated = changes.get(student.id);
+      return updated ? { ...student, exams: student.exams.map((row) => row.examId === existing.id ? updated : row) } : student;
+    }),
+  };
+  if (unmatched.length) {
+    next = mergeExamBundle(next, { ...bundle, examMeta: existing, records: unmatched }, existing.examOrder).nextState;
+    if (next.exams.find((exam) => exam.id === existing.id)?.studentCount !== existingRows.length + unmatched.length) {
+      throw new Error('Yeni öğrenci satırlarının ayrı kayıtlar olduğu doğrulanamadı. Kayıtlar değiştirilmedi.');
+    }
+  } else {
+    next = deduplicateArchiveState(next).state;
+  }
+  return { state: next, id: existing.id, status: 'updated' as const, count: changes.size + unmatched.length };
+}
