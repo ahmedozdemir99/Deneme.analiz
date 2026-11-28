@@ -65,13 +65,13 @@ export function BranchReport({ allRows, rows }: { allRows: BranchResult[]; rows:
   const search = normalizeTurkish(query);
   const visible = scoped.filter(({ row }) =>
     (!search || normalizeTurkish(`${row.name} ${row.number}`).includes(search)) &&
-    (!level || branchLevel(branchPercent(row)).id === level));
+    (!level || branchLevel(branchPercent(row), row.net).id === level));
   const student = selected && rows.includes(selected) ? selected : undefined;
   const studentOutcomes = student ? summarizeBranchOutcomes([student]) : [];
   const studentItems = Object.entries(student?.items ?? {}).sort(([a], [b]) => Number(a) - Number(b));
   const byDifficulty = [...items].sort((a, b) => a.difficulty - b.difficulty || a.question - b.question);
   const priority = byDifficulty.filter((item) => item.difficulty < 0.6).slice(0, 5);
-  const support = scoped.filter(({ row }) => branchLevel(branchPercent(row)).needsSupport);
+  const support = scoped.filter(({ row }) => branchLevel(branchPercent(row), row.net).needsSupport);
   const stats = [
     ['Öğrenci', rows.length], ['Ortalama net', number(summary.averageNet)],
     ['Ortalama doğru', number(summary.averageCorrect)], ['Ortalama yanlış', number(summary.averageIncorrect)],
@@ -85,7 +85,7 @@ export function BranchReport({ allRows, rows }: { allRows: BranchResult[]; rows:
           <dt className="text-xs text-slate-600">{label}</dt><dd className="font-bold tabular-nums">{value}</dd>
         </div>)}
       </dl>
-      <dl className="grid auto-rows-fr grid-cols-4 gap-2 sm:grid-cols-5" aria-label="Net düzeylerine göre öğrenci sayısı">
+      <dl className="grid auto-rows-fr grid-cols-4 gap-2 sm:grid-cols-5" aria-label="Başarı düzeylerine göre öğrenci sayısı">
         {[...BRANCH_LEVELS].reverse().map(({ id, label, range }) => (
           <div key={id} className={`col-span-2 flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-2 text-center last:col-start-2 sm:col-span-1 sm:last:col-start-auto ${levelColors[id]}`}>
             <dt className="text-xs font-semibold leading-tight [overflow-wrap:anywhere]">
@@ -106,17 +106,17 @@ export function BranchReport({ allRows, rows }: { allRows: BranchResult[]; rows:
           <label className="text-sm font-medium">Öğrenci ara
             <input className={inputClass} type="search" value={query} placeholder="Ad veya numara" onChange={(event) => setQuery(event.target.value)} />
           </label>
-          <label className="text-sm font-medium">Net düzeyi
+          <label className="text-sm font-medium">Başarı düzeyi
             <select className={inputClass} value={level} onChange={(event) => setLevel(event.target.value)}>
               <option value="">Tümü</option>
               {BRANCH_LEVELS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
         </div>
-        <p className={muted}>Düzey, netin soru sayısına oranına göre belirlenir. Eksi netler Kötü düzeyine girer. Eşit netler aynı sırayı paylaşır.</p>
+        <p className={muted}>Düzey doğru cevap oranına göre belirlenir. Doğru sayısı yoksa net oranı tahmini ölçüt olarak kullanılır. Sıfır ve negatif net acil destek düzeyidir. Eşit netler aynı sırayı paylaşır.</p>
         {visible.length ? <ResultsTable label="Branş sıralaması" mobileCards headings={['Genel sıra', ...(rows !== allRows ? ['Sınıf sırası'] : []), 'Öğrenci', 'Sınıf', 'Soru', 'Doğru', 'Yanlış', 'Boş', 'Net', 'Düzey']}>
           {visible.map(({ row, rank }) => {
-            const badge = branchLevel(branchPercent(row));
+            const badge = branchLevel(branchPercent(row), row.net);
             return <tr key={`${row.number}:${row.name}:${row.classroom}`} role="row">
               <td className={cell} role="cell" data-label="Genel sıra">{overall.get(row)}</td>
               {rows !== allRows && <td className={cell} role="cell" data-label="Sınıf sırası">{rank}</td>}
@@ -146,20 +146,20 @@ export function BranchReport({ allRows, rows }: { allRows: BranchResult[]; rows:
 
       {tab === 'Eksik analizi' && <div className="space-y-3">
         <h3 className="font-bold">Desteğe ihtiyacı olan öğrenciler</h3>
-        <p className={muted}>Kötü ve Geliştirilmeli düzeyindeki öğrenciler bu listede gösterilir.</p>
-        {support.length ? <ResultsTable label="Destek önceliği olan öğrenciler" headings={['Öğrenci', 'Sınıf', 'Net', 'Net / soru']}>
+        <p className={muted}>Acil ve öncelikli destek düzeyindeki öğrenciler bu listede gösterilir.</p>
+        {support.length ? <ResultsTable label="Destek önceliği olan öğrenciler" headings={['Öğrenci', 'Sınıf', 'Net', 'Başarı (%)']}>
           {support.map(({ row }) => {
-            const badge = branchLevel(branchPercent(row));
+            const badge = branchLevel(branchPercent(row), row.net);
             return <tr key={`${row.number}:${row.name}:${row.classroom}`}>
               <th scope="row" className={cell}>
                 {row.name}
                 <span className={`mt-1 block w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${levelColors[badge.id]}`}>{badge.label}</span>
               </th>
-              {[row.classroom || '—', number(row.net), percent(row.net / row.questionCount)].map((value, index) =>
+              {[row.classroom || '—', number(row.net), (row.correct === null ? '≈' : '') + '%' + formatTrNumber(branchPercent(row), 1)].map((value, index) =>
                 <td className={cell} key={index}>{value}</td>)}
             </tr>;
           })}
-        </ResultsTable> : <p className={muted}>Seçili grupta Kötü veya Geliştirilmeli düzeyinde öğrenci yok.</p>}
+        </ResultsTable> : <p className={muted}>Seçili grupta Acil veya öncelikli destek düzeyinde öğrenci yok.</p>}
         <h3 className="font-bold">Kazanım eksikleri</h3>
         {outcomes.length > 0 ? <>
           <p className={muted}>Kazanımlar en düşük başarıdan en yükseğe sıralanır. Her satır, dosyada o kazanım için sonucu bulunan öğrencileri kapsar.</p>
