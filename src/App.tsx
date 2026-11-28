@@ -140,14 +140,14 @@ export default function App() {
   }, [analysis.students, selectedStudentId]);
 
   const handleBundlesParsed = useCallback(
-    (bundles: ParsedExamBundle[]) => {
+    (bundles: ParsedExamBundle[], targetExamId?: string) => {
       let current = archive;
       let totalRecords = 0;
       let totalMatched = 0;
       let totalNew = 0;
 
       for (const b of bundles) {
-        const res = mergeExamBundle(current, b);
+        const res = mergeExamBundle(current, b, targetExamId);
         current = res.nextState;
         totalRecords += b.records.length;
         totalMatched += res.matchedCount;
@@ -155,6 +155,7 @@ export default function App() {
       }
 
       saveNewExams(current);
+      if (targetExamId) queueNewExams(current, [targetExamId]);
       return {
         totalRecords,
         matchedCount: totalMatched,
@@ -162,7 +163,7 @@ export default function App() {
         examCount: bundles.length,
       };
     },
-    [archive, saveNewExams]
+    [archive, saveNewExams, queueNewExams]
   );
 
   const handleDeleteExam = useCallback(
@@ -447,6 +448,7 @@ export default function App() {
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         onBundlesParsed={handleBundlesParsed}
+        existingExams={archive.exams}
         nextExamOrder={nextExamOrder}
         onReloadSamplePdf={loadBundledSamplePdf}
         isLoadingSample={isLoadingSample}
