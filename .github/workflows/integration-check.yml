@@ -1,0 +1,21 @@
+name: Integration checks
+on:
+  push:
+    branches: [integration/stable-main]
+  pull_request:
+    branches: [integration/stable-main, main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: bun install
+      - run: bun run lint
+      - run: bun run build
+      - run: if [ -f tests/examImports.test.ts ]; then bun run test:imports; fi
