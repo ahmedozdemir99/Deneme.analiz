@@ -1,4 +1,5 @@
 import { SUBJECT_LIST, type ExamArchiveState, type ExamRanks, type KazanimResult, type ParsedExamBundle, type StudentExamRecord } from '../types/exam';
+import { sameResultScores } from './analytics';
 import { normalizeClassName, normalizeTurkish } from './examLabels';
 import { deduplicateArchiveState, mergeExamBundle } from './storage';
 
@@ -25,7 +26,9 @@ const validNumber = (value: string) => (value || '').replace(/\D/g, '').replace(
 const nameWords = (name: string) => normalizeTurkish(name).split(' ').sort().join(' ');
 const unknownClass = (classroom: string) => !classroom || /(?:^|-)XX$/.test(classroom);
 
-export function matchResult<T extends ResultIdentity>(incoming: ResultIdentity, candidates: readonly T[]): T | undefined {
+export function matchResult<T extends ResultIdentity>(
+  incoming: ResultIdentity, candidates: readonly T[], scoresMatch?: (candidate: T) => boolean,
+): T | undefined {
   const studentNo = validNumber(incoming.numara);
   const classroom = incoming.sinif ? normalizeClassName(incoming.sinif) : '';
   const name = nameWords(incoming.name);
@@ -38,18 +41,13 @@ export function matchResult<T extends ResultIdentity>(incoming: ResultIdentity, 
   });
   const rank = incoming.dereceler.okul;
   const ranked = rank ? matching.filter((row) => row.dereceler.okul === rank) : [];
-  if (ranked.length === 1) return ranked[0];
-  if (matching.length > 1) throw new Error('Bir öğrenci için birden fazla eşleşme bulundu. Okul numaralarını ve sıraları kontrol edin.');
-  return matching[0];
-}
-
-type Scored = Pick<StudentExamRecord, 'subjects' | 'toplam' | 'lgsPuan'>;
-
-export function sameResultScores(a: Scored, b: Scored) {
-  return (!a.lgsPuan || !b.lgsPuan || Math.abs(a.lgsPuan - b.lgsPuan) <= 0.005) &&
-    [...SUBJECT_LIST.map(({ key }) => [a.subjects[key], b.subjects[key]] as const), [a.toplam, b.toplam] as const]
-      .every(([x, y]) => x && y && x.soru === y.soru && x.dogru === y.dogru &&
-        x.yanlis === y.yanlis && x.bos === y.bos && Math.abs(x.net - y.net) <= 0.035);
+  const compatible = ranked.length ? ranked : matching;
+  if (compatible.length > 1 && scoresMatch) {
+    const matchingScores = compatible.filter(scoresMatch);
+    if (matchingScores.length === 1) return matchingScores[0];
+  }
+  if (compatible.length > 1) throw new Error('Bir öğrenci için birden fazla eşleşme bulundu. Okul numaralarını ve sıraları kontrol edin.');
+  return compatible[0];
 }
 
 export function mergeTopicResults(previous: KazanimResult[], incoming: KazanimResult[]): KazanimResult[] {
@@ -123,7 +121,7 @@ export function importExamBundle(current: ExamArchiveState, bundle: ParsedExamBu
       if (!rows.length || rows.length !== bundle.records.length) continue;
       const confirmed = new Set<string>();
       for (const item of bundle.records) {
-        const previous = matchResult({ ...item, dereceler: item.record.dereceler }, rows);
+        const previous = matchResult({ ...item, dereceler: item.record.dereceler }, rows, (row) => sameResultScores(row.record, item.record));
         if (previous && sameResultScores(previous.record, item.record)) confirmed.add(previous.id);
       }
       if (confirmed.size === rows.length) candidates.push(exam);
@@ -135,7 +133,7 @@ export function importExamBundle(current: ExamArchiveState, bundle: ParsedExamBu
     const result = mergeExamBundle(current, bundle);
     const saved = result.nextState.exams.find((exam) => exam.id === incoming.id);
     if (saved?.studentCount !== bundle.records.length) {
-      throw new Error('Öğrenci satırı sayısı arşivdeki sonuç sayısıyla uyuşmuyor. Dosya eklenmedi.');
+      throw new Error(`Dosyada ${bundle.records.length} öğrenci sonucu okundu, ${saved?.studentCount ?? 0} sonuç doğrulanabildi. Arşiv değiştirilmedi.`);
     }
     return { state: result.nextState, id: incoming.id, status: 'added' as const, count: saved.studentCount };
   }
@@ -145,7 +143,7 @@ export function importExamBundle(current: ExamArchiveState, bundle: ParsedExamBu
   const changes = new Map<string, StudentExamRecord>();
   const matched = new Set<string>();
   for (const item of bundle.records) {
-    const previous = matchResult({ ...item, dereceler: item.record.dereceler }, existingRows);
+    const previous = matchResult({ ...item, dereceler: item.record.dereceler }, existingRows, (row) => sameResultScores(row.record, item.record));
     if (!previous) {
       unmatched.push(item);
       continue;

@@ -381,7 +381,7 @@ async function rankedRosterPdf(inconsistent = false) {
   return pdf.save();
 }
 
-async function topicReportPdf() {
+async function topicReportPdf(options: { number?: string | null; rank?: number | null; score?: string } = {}) {
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595, 842]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -394,14 +394,16 @@ async function topicReportPdf() {
   write('8 / B', 105, 792);
   write('DENIZ ORNEK', 190, 792);
   write('ORNEK 2. DENEME', 365, 792);
-  write('***** - 00231', 505, 776);
+  if (options.number !== null) write(`***** - ${options.number ?? '00231'}`, 505, 776);
   write('SINAV TARIHI', 411, 759);
   write('15.11.2026', 505, 759);
   write('PUANI', 423, 738);
-  write('242,474', 505, 736);
-  write('OKUL DERECESI', 396, 616);
-  write('7', 472, 615);
-  write('24', 540, 615);
+  write(options.score ?? '242,474', 505, 736);
+  if (options.rank !== null) {
+    write('OKUL DERECESI', 396, 616);
+    write(String(options.rank ?? 7), 472, 615);
+    write('24', 540, 615);
+  }
 
   const labels = ['TURKCE', 'MATEMATIK', 'DIN KULTURU', 'FEN BILGISI', 'SOSYAL BILGILER', 'YABANCI DIL', 'TOPLAM'];
   write('DERSLER', 30, 776);
@@ -490,6 +492,26 @@ test('text PDF imports branch tables and keeps the complete full-exam roster alo
     assert.deepEqual([topicStudent.record.subjects.tarih.dogru, topicStudent.record.subjects.tarih.yanlis,
       topicStudent.record.subjects.tarih.net, topicStudent.record.toplam.net], [5, 4, 3.67, 14.67]);
     assert.equal(topicStudent.record.kazanimlar.length, 6);
+    const repeatedCards = await PDFDocument.create();
+    for (const options of [
+      { number: null, rank: null },
+      { number: null, rank: 7 },
+      { number: null, rank: 6, score: '245,250' },
+    ]) {
+      const card = await PDFDocument.load(await topicReportPdf(options));
+      const [page] = await repeatedCards.copyPages(card, [0]);
+      repeatedCards.addPage(page);
+    }
+    const repeated = await parseExamPdf(await repeatedCards.save(), 'tekrarlanan-konulu-karneler.pdf');
+    assert.deepEqual(repeated.warnings, []);
+    assert.deepEqual(repeated.records.map(({ record }) => [record.dereceler.okul, record.lgsPuan]), [
+      [7, 242.474], [6, 245.25],
+    ]);
+    const importedCards = importExamBundle(EMPTY_ARCHIVE_STATE, repeated);
+    assert.equal(importedCards.state.exams[0].studentCount, 2);
+    assert.equal(importedCards.state.students.every((profile) => profile.exams[0].kazanimlar.length === 6), true);
+    assert.equal(importExamBundle(importedCards.state, repeated).status, 'duplicate');
+
     const list = {
       ...topicReport,
       examMeta: { ...topicReport.examMeta, id: 'school-list', fileName: 'sirali-liste.pdf' },

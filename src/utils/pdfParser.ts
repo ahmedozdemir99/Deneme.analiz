@@ -1,5 +1,5 @@
-import { matchResult, mergeTopicResults, sameResultScores } from './examImport';
-import { isAttendedExamRecord } from './analytics';
+import { matchResult, mergeTopicResults } from './examImport';
+import { isAttendedExamRecord, sameResultScores } from './analytics';
 import { buildStudentKey, examRosterKey, matchSubjectLabel, normalizeClassName, normalizeTurkish } from './examLabels';
 import { branchColumn, branchQuestionColumn, buildBranchResults, readBranchItems, validBranchColumns, type BranchTableColumn, type BranchItems, type BranchOptions, type BranchSourceRow } from './branchAnalysis';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -805,7 +805,8 @@ function parseTopicReportCard(tokens: TextToken[], title: TextToken, pageWidth: 
   const name = valueLine.tokens.filter((token) => token.x >= classToken.x + classToken.width && token.x < examNameX)
     .map(({ str }) => str.trim()).join(' ');
   const examName = valueLine.tokens.filter((token) => token.x >= examNameX).map(({ str }) => str.trim()).join(' ');
-  const studentNumber = tokens.map(({ str }) => str.match(/^\*+\s*-\s*(\d+)\s*$/)?.[1]).find(Boolean);
+  const studentNumber = lines.map((line) => line.tokens.map(({ str }) => str).join(' ')
+    .match(/\*+\s*-\s*(\d+)(?=\s|$)/)?.[1]).find(Boolean);
   const sinif = normalizeClassName(classToken.str);
   const locationLine = tokens.find((token) => token.y > lines[identityLine].y &&
     /ORTAOKUL|OKULU|KOLEJ/.test(normalizeTurkish(token.str)));
@@ -1789,6 +1790,35 @@ export async function parseExamPdf(
         },
       });
     }
+  }
+  const rankedByIdentity = new Map<string, string[]>();
+  for (const [key, item] of dedupedRecordsMap) {
+    const identity = examRosterKey(item.numara, item.name, item.sinif);
+    if (identity === key) continue;
+    const ranked = rankedByIdentity.get(identity) ?? [];
+    ranked.push(key);
+    rankedByIdentity.set(identity, ranked);
+  }
+  for (const [identity, keys] of rankedByIdentity) {
+    const unranked = dedupedRecordsMap.get(identity);
+    if (!unranked) continue;
+    const candidates = keys.filter((key) => sameResultScores(dedupedRecordsMap.get(key)!.record, unranked.record));
+    if (candidates.length > 1) {
+      throw new Error('Sırasız PDF kaydı birden fazla öğrenciyle eşleşti. Arşiv değiştirilmedi.');
+    }
+    if (candidates.length === 0) continue;
+    const key = candidates[0];
+    const ranked = dedupedRecordsMap.get(key)!;
+    dedupedRecordsMap.set(key, {
+      ...ranked,
+      record: {
+        ...ranked.record,
+        dereceler: { ...unranked.record.dereceler, ...ranked.record.dereceler },
+        katilimlar: ranked.record.katilimlar ?? unranked.record.katilimlar,
+        kazanimlar: mergeTopicResults(ranked.record.kazanimlar, unranked.record.kazanimlar),
+      },
+    });
+    dedupedRecordsMap.delete(identity);
   }
   const uniqueRecords = Array.from(dedupedRecordsMap.values());
   records.length = 0;

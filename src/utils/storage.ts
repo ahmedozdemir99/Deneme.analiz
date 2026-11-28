@@ -8,7 +8,7 @@ import {
   StudentProfile,
 } from '../types/exam';
 import { buildStudentKey, examRosterKey, normalizeClassName, normalizeTurkish } from './examLabels';
-import { isAttendedExamRecord } from './analytics';
+import { isAttendedExamRecord, sameResultScores } from './analytics';
 
 const STORAGE_KEY = 'lgs_deneme_arsivi_v1';
 
@@ -70,13 +70,15 @@ function findStudentMatch(
 
   for (const student of students) {
     const sameIdentity = examRosterKey(student.numara, student.name, student.sinif) === key;
-    // A conflicting source rank separates two rows without numbered identities in the same exam.
+    // A profile must keep distinct results from the same exam even if its display identity was normalized.
     const sharedExams = student.exams.filter((exam) => incomingById.has(exam.examId));
-    if (sharedExams.length && (!sameIdentity || (!number && sharedExams.some((exam) => {
+    if (sharedExams.length && (!sameIdentity || sharedExams.some((exam) => {
+      const other = incomingById.get(exam.examId)!;
       const previousRank = exam.dereceler?.okul;
-      const incomingRank = incomingById.get(exam.examId)?.dereceler?.okul;
-      return previousRank && incomingRank && previousRank !== incomingRank;
-    })))) continue;
+      const incomingRank = other.dereceler?.okul;
+      return !sameResultScores(exam, other) ||
+        (!number && previousRank && incomingRank && previousRank !== incomingRank);
+    }))) continue;
     const knownNumber = cleanStudentNo(student.numara);
     if (number && knownNumber && number !== knownNumber) continue;
     const sameNumber = Boolean(number && number === knownNumber);
@@ -487,10 +489,14 @@ export function replacePdfExamInState(prev: ExamArchiveState, examId: string, bu
     throw new Error(bundle.warnings?.join(' ') || 'PDF’de geçerli sonuç bulunamadı.');
   }
 
-  return mergeExamBundle(deleteExamFromState(prev, examId), {
+  const result = mergeExamBundle(deleteExamFromState(prev, examId), {
     ...bundle,
     examMeta: { ...bundle.examMeta, id: examId, name: existing.name },
   }, existing.examOrder);
+  if (result.nextState.exams.find((exam) => exam.id === examId)?.studentCount !== bundle.records.length) {
+    throw new Error('PDF’deki tüm öğrenci sonuçları doğrulanamadı. Arşiv değiştirilmedi.');
+  }
+  return result;
 }
 
 export function deleteExamFromState(prev: ExamArchiveState, examId: string): ExamArchiveState {

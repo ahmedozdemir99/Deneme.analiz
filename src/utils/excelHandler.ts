@@ -1,4 +1,4 @@
-import { sameResultScores } from './examImport';
+import { sameResultScores } from './analytics';
 import * as XLSX from 'xlsx';
 import {
   ExamArchiveState,

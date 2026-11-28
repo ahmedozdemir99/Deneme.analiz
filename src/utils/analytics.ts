@@ -9,6 +9,15 @@ import {
   StudentProfile,
 } from '../types/exam';
 
+type Scored = Pick<StudentExamRecord, 'subjects' | 'toplam' | 'lgsPuan'>;
+
+export function sameResultScores(a: Scored, b: Scored) {
+  return (!a.lgsPuan || !b.lgsPuan || Math.abs(a.lgsPuan - b.lgsPuan) <= 0.005) &&
+    [...SUBJECT_LIST.map(({ key }) => [a.subjects[key], b.subjects[key]] as const), [a.toplam, b.toplam] as const]
+      .every(([x, y]) => x && y && x.soru === y.soru && x.dogru === y.dogru &&
+        x.yanlis === y.yanlis && x.bos === y.bos && Math.abs(x.net - y.net) <= 0.035);
+}
+
 export function formatTrNumber(value: number | undefined, decimals = 2): string {
   if (value === undefined || value === null || !Number.isFinite(value)) return '—';
   return value.toLocaleString('tr-TR', {
