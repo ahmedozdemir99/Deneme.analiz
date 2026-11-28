@@ -4,7 +4,7 @@ import { ExamArchiveState, SUBJECT_LIST, SUBJECT_MAP, SubjectKey } from '../type
 import {
   buildSchoolKazanimWeaknesses,
   formatTrNumber,
-  getStudentSummaryForExam,
+  getAttendedExams,
 } from '../utils/analytics';
 
 interface SchoolWeaknessViewProps {
@@ -28,6 +28,11 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [selectedSubject, setSelectedSubject] = useState<SubjectKey | 'ALL'>('ALL');
 
+  const [supportMode, setSupportMode] = useState<'latest' | 'three' | 'all'>('three');
+  const [critical, setCritical] = useState(35);
+  const [threshold, setThreshold] = useState(50);
+  const [level, setLevel] = useState('support');
+
   useEffect(() => {
     if (sortedExams.length === 0) {
       setSelectedExamId('ALL');
@@ -50,19 +55,29 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
 
   const subjectUrgentStudents = useMemo(() => {
     const subjects = selectedSubject === 'ALL' ? SUBJECT_LIST.map(s => s.key) : [selectedSubject];
+    const validIds = new Set(state.exams.map(e => e.id));
+    const cutoff = sortedExams.find(e => e.id === selectedExamId)?.examOrder;
     return state.students
       .filter(student => selectedClass === 'ALL' || student.sinif === selectedClass)
       .flatMap(student => {
-        const summary = getStudentSummaryForExam(student, selectedExamId);
-        if (!summary) return [];
+        const history = getAttendedExams(student, validIds).filter(e => cutoff === undefined || e.examOrder <= cutoff);
+        if (selectedExamId !== 'ALL' && !history.some(e => e.examId === selectedExamId)) return [];
+        const exams = supportMode === 'latest' ? history.slice(-1) : supportMode === 'three' ? history.slice(-3) : history;
         return subjects.flatMap(subject => {
-          const score = summary.latest.subjects[subject];
-          if (!score || score.soru <= 0 || !(score.basariYuzdesi < 35 || score.net <= 0)) return [];
-          return [{ student, subject, score }];
+          const scores = exams.map(e => e.subjects[subject]).filter(s => s && s.soru > 0);
+          if (!scores.length) return [];
+          const pct = scores.reduce((sum, s) => sum + 100 * s.dogru / s.soru, 0) / scores.length;
+          const net = scores.reduce((sum, s) => sum + s.net, 0) / scores.length;
+          const tier = pct < critical || net <= 0 ? 'critical' : pct < threshold ? 'priority' : pct < 70 ? 'develop' : 'adequate';
+          if (level === 'support' ? !['critical','priority'].includes(tier) : level !== 'all' && tier !== level) return [];
+          const last = scores[scores.length - 1];
+          const prev = scores[scores.length - 2];
+          const delta = prev ? 100 * (last.dogru / last.soru - prev.dogru / prev.soru) : null;
+          return [{ student, subject, score: last, pct, net, tier, delta, count: scores.length }];
         });
       })
-      .sort((a, b) => a.score.net / a.score.soru - b.score.net / b.score.soru);
-  }, [state.students, selectedClass, selectedSubject, selectedExamId]);
+      .sort((a, b) => a.pct - b.pct || a.net - b.net);
+  }, [state, sortedExams, selectedClass, selectedSubject, selectedExamId, supportMode, critical, threshold, level]);
 
   return (
     <div className="space-y-6">
@@ -185,9 +200,19 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
               <AlertTriangle className="h-4 w-4 text-red-600" />
               Destek Gerektiren Öğrenciler
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {selectedSubject === 'ALL' ? 'Tüm derslerde' : SUBJECT_MAP[selectedSubject].label + ' dersinde'} %35 altı veya 0/negatif net yapanlar ({subjectUrgentStudents.length} ders kaydı)
-            </p>
+            <p className="mt-0.5 text-xs text-slate-500">{subjectUrgentStudents.length} ders kaydı · Doğru cevap / soru sayısı</p>
+            <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+              <label className="col-span-2">Değerlendirme dönemi
+                <select className="mt-1 w-full rounded border p-2" value={supportMode} onChange={e => setSupportMode(e.target.value as typeof supportMode)}>
+                  <option value="latest">Son / seçili deneme</option><option value="three">Son 3 deneme ortalaması</option><option value="all">Tüm denemelerin ortalaması</option>
+                </select>
+              </label>
+              <label>Acil eşik (%)<input className="mt-1 w-full rounded border p-2" type="number" min={0} max={threshold} value={critical} onChange={e => setCritical(Math.max(0, Math.min(threshold, Number(e.target.value))))} /></label>
+              <label>Destek eşiği (%)<input className="mt-1 w-full rounded border p-2" type="number" min={critical} max={70} value={threshold} onChange={e => setThreshold(Math.max(critical, Math.min(70, Number(e.target.value))))} /></label>
+              <label className="col-span-2">Destek düzeyi<select className="mt-1 w-full rounded border p-2" value={level} onChange={e => setLevel(e.target.value)}>
+                <option value="support">Acil ve öncelikli destek</option><option value="critical">Acil destek</option><option value="priority">Öncelikli destek</option><option value="develop">Geliştirilmeli</option><option value="adequate">Yeterli</option><option value="all">Tüm düzeyler</option>
+              </select></label>
+            </div>
           </div>
 
           {subjectUrgentStudents.length === 0 ? (
@@ -196,7 +221,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
             </div>
           ) : (
             <div className="max-h-[600px] divide-y divide-slate-100 overflow-y-auto">
-              {subjectUrgentStudents.map(({ student, subject, score }) => (
+              {subjectUrgentStudents.map(({ student, subject, pct, net, tier, delta, count }) => (
                 <button
                   key={`${student.id}_${subject}`}
                   type="button"
@@ -206,12 +231,13 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                   <div className="min-w-0">
                     <div className="truncate text-xs font-bold text-slate-900">{student.name}</div>
                     <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                      {student.sinif} · {SUBJECT_MAP[subject].label} · {score.dogru}D · {score.yanlis}Y · {score.bos}B
+                      {student.sinif} · {SUBJECT_MAP[subject].label} · {count} deneme
                     </div>
+                    <div className="mt-1 text-[11px]">{tier === 'critical' ? 'Acil destek' : tier === 'priority' ? 'Öncelikli destek' : tier === 'develop' ? 'Geliştirilmeli' : 'Yeterli'}{delta !== null && delta < 0 ? ' · Düşüş: ' + formatTrNumber(delta, 1) + ' puan' : ''}</div>
                   </div>
                   <div className="ml-2 flex items-center gap-2">
                     <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
-                      {formatTrNumber(score.net, 2)} Net
+                      %{formatTrNumber(pct, 1)} · {formatTrNumber(net, 2)} Net
                     </span>
                     <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                   </div>
