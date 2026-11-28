@@ -1,3 +1,4 @@
+import { BranchAnalysisView } from './components/BranchAnalysisView';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileUp,
@@ -37,7 +38,7 @@ import { useCloudBackup } from './hooks/useCloudBackup';
 
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
 
-type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses';
+type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch';
 
 const BUNDLED_SAMPLE_PDF_URL =
   '/assets/aistudio/zekiayvenli-8s_n_f-i_leyenzeka-1denme-toplu_a3d32d85.pdf';
@@ -221,6 +222,7 @@ export default function App() {
     { id: 'leaderboard', label: 'Sıralama', icon: <Trophy className="h-4 w-4" /> },
     { id: 'overview', label: 'Genel Bakış', icon: <BarChart3 className="h-4 w-4" /> },
     { id: 'archive', label: 'Deneme Arşivi', icon: <FolderArchive className="h-4 w-4" /> },
+    { id: 'branch', label: 'Branş Analizi', icon: <GraduationCap className="h-4 w-4" /> },
     { id: 'weaknesses', label: 'Eksik Analizi', icon: <AlertCircle className="h-4 w-4" /> },
   ];
 
@@ -306,7 +308,7 @@ export default function App() {
         </div>
 
         {/* Mobile navigation row */}
-        <div className="mx-auto grid max-w-7xl grid-cols-5 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 xl:hidden">
+        <div className="mx-auto grid max-w-7xl grid-cols-3 sm:grid-cols-6 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 xl:hidden">
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -422,6 +424,8 @@ export default function App() {
             onSelectStudent={handleSelectStudent}
             onOpenUpload={() => setIsUploadOpen(true)}
           />
+        ) : activeTab === 'branch' ? (
+          <BranchAnalysisView />
         ) : activeTab === 'archive' ? (
           <ExamArchiveView
             state={analysis}
