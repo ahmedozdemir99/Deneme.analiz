@@ -3,18 +3,19 @@ import { normalizeTurkish } from './examLabels';
 
 export const BRANCH_LEVELS = [
   { id: 'very-good', label: 'Çok iyi', minimum: 85, range: '85–100', needsSupport: false },
-  { id: 'good', label: 'İyi', minimum: 70, range: '70–84', needsSupport: false },
-  { id: 'medium', label: 'Orta', minimum: 54, range: '54–69', needsSupport: false },
-  { id: 'needs-work', label: 'Geliştirilmeli', minimum: 38, range: '38–53', needsSupport: true },
-  { id: 'very-low', label: 'Kötü', minimum: 0, range: '0–37', needsSupport: true },
+  { id: 'good', label: 'İyi', minimum: 70, range: '70–<85', needsSupport: false },
+  { id: 'medium', label: 'Geliştirilmeli', minimum: 50, range: '50–<70', needsSupport: false },
+  { id: 'needs-work', label: 'Öncelikli destek', minimum: 35, range: '35–<50', needsSupport: true },
+  { id: 'very-low', label: 'Acil destek', minimum: 0, range: '0–<35', needsSupport: true },
 ] as const;
 
-export function branchLevel(percent: number) {
+export function branchLevel(percent: number, net = 1) {
+  if (net <= 0) return BRANCH_LEVELS[4];
   return BRANCH_LEVELS.find(({ minimum }) => percent >= minimum) ?? BRANCH_LEVELS[4];
 }
 
 export function branchPercent(row: BranchResult) {
-  return row.net / row.questionCount * 100;
+  return (row.correct ?? Math.max(0, row.net)) / row.questionCount * 100;
 }
 
 export function rankBranchStudents(rows: BranchResult[]) {
@@ -31,7 +32,7 @@ export function summarizeBranchScores(rows: BranchResult[]) {
   const known = rows.filter(({ correct, incorrect, blank }) => correct !== null && incorrect !== null && blank !== null);
   const levels = new Map(BRANCH_LEVELS.map(({ id }) => [id, 0]));
   for (const row of rows) {
-    const { id } = branchLevel(branchPercent(row));
+    const { id } = branchLevel(branchPercent(row), row.net);
     levels.set(id, (levels.get(id) ?? 0) + 1);
   }
   return {
