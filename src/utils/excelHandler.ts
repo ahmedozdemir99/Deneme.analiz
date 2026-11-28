@@ -24,7 +24,7 @@ import {
   getSortedExams,
 } from './analytics';
 
-function parseCellNumber(val: unknown): number | null {
+export function parseCellNumber(val: unknown): number | null {
   if (val === null || val === undefined || val === '') return null;
   if (typeof val === 'number') return Number.isFinite(val) ? val : null;
   let cleaned = String(val).trim().replace(/%/g, '').replace(/\s+/g, '');
@@ -894,5 +894,22 @@ export function exportLeaderboardToExcel(
   XLSX.utils.book_append_sheet(wb, wsMatrix, 'Tüm Dersler Matrisi');
 
   XLSX.writeFile(wb, `LGS_Basari_Siralamasi_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+
+export function readResultsWorkbook(source: ArrayBuffer, fileName: string) {
+  if (!/\.csv$/i.test(fileName)) return XLSX.read(source, { type: 'array' });
+  const bytes = new Uint8Array(source);
+  let csv: string;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) csv = new TextDecoder('utf-16le').decode(bytes);
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) csv = new TextDecoder('utf-16be').decode(bytes);
+  else {
+    try {
+      csv = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      csv = new TextDecoder('windows-1254').decode(bytes);
+    }
+  }
+  return XLSX.read(csv, { type: 'string', raw: true });
 }
 
