@@ -1,3 +1,5 @@
+import { branchColumn, branchQuestionColumn, buildBranchResults, readBranchItems, validBranchColumns, type BranchTableColumn, type BranchItems, type BranchOptions, type BranchSourceRow } from './branchAnalysis';
+import { matchSubjectLabel as branchMatchSubjectLabel } from './examLabels';
 import * as pdfjsLib from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -1659,4 +1661,180 @@ export async function parseExamPdf(
   };
 
   return { examMeta, records };
+}
+
+function findBranchTable(lines: LineCluster[], subject: SubjectKey) {
+  const isMetricHeader = (line: LineCluster | undefined) => line && line.tokens.length >= 2 && line.tokens.every(({ str }) => {
+    const column = branchQuestionColumn(str) ?? branchColumn(str, subject);
+    return column && column !== 'name' && column !== 'number' && column !== 'classroom';
+  });
+  let upperHeader: { columns: Map<BranchTableColumn, number>; subjects: Set<SubjectKey> } | undefined;
+  for (const [index, line] of lines.entries()) {
+    const columns = new Map<BranchTableColumn, number>();
+    const explicit = new Set<SubjectKey>();
+    for (let i = 0; i < line.tokens.length; i++) {
+      const first = line.tokens[i];
+      for (let size = Math.min(5, line.tokens.length - i); size >= 1; size--) {
+        const segment = line.tokens.slice(i, i + size);
+        const label = segment.map(({ str }) => str).join(' ');
+        const channel = branchQuestionColumn(label) ?? branchColumn(label, subject);
+        if (!channel) continue;
+        // Keep separate header cells from being combined just because they are on the same line.
+        if (segment.some((cell, pos) => pos > 0 && cell.x - segment[pos - 1].x - segment[pos - 1].width > 20)) continue;
+        if (!columns.has(channel)) columns.set(channel, first.x);
+        i += size - 1;
+        break;
+      }
+    }
+    for (const token of line.tokens) {
+      const normalized = normalizeTurkish(token.str)
+        .replace(/\s+(SORU|D|DOGRU|Y|YANLIS|B|BOS|N|NET|NETI)$/, '');
+      const detected = branchMatchSubjectLabel(normalized);
+      if (detected) explicit.add(detected);
+    }
+    if (upperHeader && !columns.has('name') && isMetricHeader(line)) {
+      for (const [key, position] of upperHeader.columns) {
+        if (!columns.has(key)) columns.set(key, position);
+      }
+      for (const group of upperHeader.subjects) explicit.add(group);
+    }
+    if (explicit.size > 1 || (explicit.size && !explicit.has(subject))) {
+      upperHeader = undefined;
+      continue;
+    }
+    if (validBranchColumns(columns.keys()) && !isMetricHeader(lines[index + 1])) return { index, columns };
+    upperHeader = columns.has('name') ? {
+      columns: new Map([...columns].filter(([key]) => key === 'name' || key === 'number' || key === 'classroom')),
+      subjects: explicit,
+    } : undefined;
+  }
+  return undefined;
+}
+
+function readBranchTableRows(lines: LineCluster[], columns: Map<BranchTableColumn, number>): BranchSourceRow[] {
+  const anchors = [...columns.entries()].sort((a, b) => a[1] - b[1]);
+  return lines.map((line) => {
+    const values = new Map<BranchTableColumn, string>();
+    for (const token of line.tokens) {
+      const index = anchors.findIndex(([, x], pos) => {
+        const next = anchors[pos + 1];
+        if (!next) return true;
+        // Text uses left edges. Short scores in right-aligned cells use the nearest header.
+        const threshold = anchors[pos][0] === 'name' ? next[1] - 8 : (x + next[1]) / 2;
+        return token.x < threshold;
+      });
+      const [key, x] = anchors[index];
+      if (index === 0 && token.x < x - 18) continue;
+      values.set(key, [values.get(key), token.str].filter(Boolean).join(' '));
+    }
+    return {
+      ...Object.fromEntries(values),
+      name: values.get('name') ?? '',
+      items: readBranchItems(values),
+    };
+  });
+}
+
+function readZipGradeBranchPage(lines: LineCluster[], options: BranchOptions): BranchSourceRow | undefined {
+  // PDF.js can combine adjacent header cells (such as "Pts Poss") into a single text item.
+  const header = lines.find(({ tokens }) => {
+    const text = tokens.map(({ str }) => str).join(' ').normalize('NFC');
+    const labels = normalizeTurkish(text);
+    return text.includes('#') && /\b(?:ANAHT|ANAHTAR|KEY) STU PTS POSS\b/.test(labels);
+  });
+  if (!header) return undefined;
+  const labels = header.tokens.flatMap(({ str, x, width }) =>
+    [...str.matchAll(/\S+/g)].map((word) => ({ str: word[0], x: x + width * word.index / str.length })));
+  const numberX = labels.find(({ str }) => str.trim() === '#')!.x;
+  const keyX = labels.find(({ str }) => ['ANAHT', 'ANAHTAR', 'KEY'].includes(normalizeTurkish(str)))!.x;
+  const studentX = labels.find(({ str }) => normalizeTurkish(str) === 'STU')!.x;
+  const pointsX = labels.find(({ str }) => normalizeTurkish(str) === 'PTS')!.x;
+  const possibleX = labels.find(({ str }) => normalizeTurkish(str) === 'POSS')!.x;
+  if (!(numberX < keyX && keyX < studentX && studentX < pointsX && pointsX < possibleX)) {
+    throw new Error('ZipGrade soru tablosunun sütunları okunamadı.');
+  }
+
+  const studentFields = new Map<string, string>();
+  for (const line of lines) {
+    const text = line.tokens.filter(({ x }) => x < numberX - 12).map(({ str }) => str).join(' ');
+    const separator = text.indexOf(':');
+    if (separator >= 0) studentFields.set(normalizeTurkish(text.slice(0, separator)), text.slice(separator + 1).trim());
+  }
+  const studentName = studentFields.get('OGRENCI') ?? studentFields.get('OGRENCI ADI') ??
+    studentFields.get('STUDENT') ?? studentFields.get('STUDENT NAME');
+  if (!studentName) throw new Error('ZipGrade öğrenci adı okunamadı.');
+
+  const marks: BranchItems = {};
+  const edges = [numberX - 14, (numberX + keyX) / 2, (keyX + studentX) / 2,
+    (studentX + pointsX) / 2, (pointsX + possibleX) / 2, possibleX + 55];
+  for (const { tokens } of lines.slice(lines.indexOf(header) + 1)) {
+    const cells = edges.slice(0, -1).map((left, index) =>
+      tokens.filter(({ x }) => x >= left && x < edges[index + 1]).map(({ str }) => str).join(' ').trim());
+    const question = Number(cells[0]);
+    if (!/^\d+$/.test(cells[0]) || question < 1 || !cells[1]) continue;
+    const earned = parseTrNumber(cells[3]);
+    const possible = parseTrNumber(cells[4]);
+    if (earned === null || possible === null || possible <= 0 ||
+        (earned !== 0 && Math.abs(earned - possible) > 1e-6) || marks[question]) {
+      throw new Error(`ZipGrade tablosunda ${question}. sorunun puanı geçersiz, kısmi veya yinelenmiş.`);
+    }
+    const answer = normalizeTurkish(cells[2]);
+    marks[question] = earned > 0 ? 'D' : !answer || answer === 'BOS' || answer === 'BLANK' ? 'B' : 'Y';
+  }
+
+  const questions = Object.keys(marks).length;
+  if (questions !== options.questionCount || Array.from({ length: questions }, (_, index) => index + 1).some((n) => !marks[n])) {
+    throw new Error(`ZipGrade sayfasında ${questions} soru okundu. Soru sayısını kontrol edin ve eksiksiz sonuç PDF’sini seçin.`);
+  }
+  return {
+    name: studentName,
+    number: studentFields.get('OGRENCI NO') ?? studentFields.get('STUDENT ID') ?? '',
+    classroom: studentFields.get('SINIF') ?? studentFields.get('CLASS') ?? '',
+    questionCount: questions,
+    items: marks,
+  };
+}
+
+export async function parseBranchPdf(source: ArrayBuffer, options: BranchOptions) {
+  const pdfjsLib = pdfjsLib;
+  const task = pdfjsLib.getDocument({ data: new Uint8Array(source), useSystemFonts: true });
+  try {
+    const pdf = await task.promise;
+    const rows: BranchSourceRow[] = [];
+    let tableColumns: Map<BranchTableColumn, number> | undefined;
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 1 });
+      const content = await page.getTextContent();
+      const tokens = content.items.flatMap((item) => 'str' in item && item.str.trim() ? [
+        { x: item.transform[4], y: item.transform[5], width: item.width || 0, str: item.str },
+      ] : []);
+      const header = normalizeTurkish(tokens.filter(({ y }) => y > viewport.height * 0.85).map(({ str }) => str).join(' '));
+      if (/SONUC BELGESI|OGRENCI KARNESI|BIREYSEL KARNE/.test(header)) {
+        tableColumns = undefined;
+        const result = parseSonucBelgesiPage(tokens, viewport.width);
+        const row = result?.subjectRows.get(options.subject);
+        if (result && row && result.subjectRows.size === 1) {
+          rows.push({ ...row, name: result.name, number: result.numara, classroom: result.sinif, outcomes: result.kazanimlar });
+          continue;
+        }
+        // Some publishers use the same title for ordinary student result tables.
+      }
+      const lines = clusterLines(tokens);
+      const zipGrade = readZipGradeBranchPage(lines, options);
+      if (zipGrade) {
+        tableColumns = undefined;
+        rows.push(zipGrade);
+        continue;
+      }
+      const table = findBranchTable(lines, options.subject);
+      if (table) tableColumns = table.columns;
+      if (tableColumns) rows.push(...readBranchTableRows(table ? lines.slice(table.index + 1) : lines, tableColumns));
+    }
+    const results = buildBranchResults(rows, options);
+    if (!results.length) throw new Error('Seçilen branş için okunabilir öğrenci sonuçları bulunamadı. Metin içeren sonuç PDF’si yükleyin veya Excel şablonunu kullanın.');
+    return results;
+  } finally {
+    await task.destroy();
+  }
 }
