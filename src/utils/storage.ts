@@ -209,6 +209,36 @@ function mergeAbbreviatedProfiles(profiles: StudentProfile[]): StudentProfile[] 
   return profiles.filter((student) => !mergedAliases.has(student));
 }
 
+function mergeUnnumberedAliases(profiles: StudentProfile[]): StudentProfile[] {
+  const candidates = new Map<StudentProfile, Array<{ student: StudentProfile; name: string }>>();
+  for (const alias of profiles) {
+    if (cleanStudentNo(alias.numara) || !/^\d{1,2}-[A-ZÇĞİÖŞÜ]$/.test(alias.sinif)) continue;
+    for (const student of profiles) {
+      if (student === alias || student.sinif !== alias.sinif) continue;
+      const name = expandAbbreviatedName(alias.name, student.name);
+      if (!name) continue;
+      const matches = candidates.get(alias) ?? [];
+      matches.push({ student, name });
+      candidates.set(alias, matches);
+    }
+  }
+  const targetCounts = new Map<StudentProfile, number>();
+  for (const matches of candidates.values()) {
+    for (const { student } of matches) targetCounts.set(student, (targetCounts.get(student) ?? 0) + 1);
+  }
+  const merged = new Set<StudentProfile>();
+  for (const [alias, matches] of candidates) {
+    if (matches.length !== 1 || targetCounts.has(alias)) continue;
+    const [{ student, name }] = matches;
+    if (cleanStudentNo(student.numara) || targetCounts.get(student) !== 1 || candidates.has(student) ||
+      alias.exams.some((exam) => student.exams.some((record) => record.examId === exam.examId))) continue;
+    student.name = name;
+    student.exams = mergeStudentExamRecords(student.exams, alias.exams);
+    merged.add(alias);
+  }
+  return profiles.filter((student) => !merged.has(student));
+}
+
 /**
  * Heals and deduplicates an entire ExamArchiveState:
  * - Merges compatible StudentProfile entries while keeping distinct rows in the same exam
@@ -268,7 +298,7 @@ export function deduplicateArchiveState(state: ExamArchiveState): {
 
   // Ensure every student has a unique Firestore-safe ID
   const usedIds = new Set<string>();
-  const finalStudents = mergeAbbreviatedProfiles(mergedList)
+  const finalStudents = mergeUnnumberedAliases(mergeAbbreviatedProfiles(mergedList))
     .filter((s) => s.exams.length > 0)
     .map((s) => {
       let id = buildStudentKey(s.numara, s.name, s.sinif);
@@ -420,6 +450,7 @@ export function mergeExamBundle(
       ...item.record,
       examId: examMeta.id,
       examName: examMeta.name,
+      examDate: examMeta.examDate,
       examOrder: examMeta.examOrder,
     };
 

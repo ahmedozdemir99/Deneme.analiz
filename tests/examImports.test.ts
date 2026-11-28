@@ -201,6 +201,15 @@ test('numbered profiles recover uniquely abbreviated names without mixing classm
     assert.deepEqual(recovered.students.map(({ numara, exams: rows }) => [numara, rows.length]), [['810', 3]]);
     assert.deepEqual(recovered.exams.map(({ studentCount }) => studentCount), [1, 1, 1]);
   }
+  const unnumbered = { ...numbered, numara: '0' };
+  const recovered = deduplicateArchiveState({ exams, students: [unnumbered, abbreviated] }).state;
+  assert.deepEqual(recovered.students.map(({ name, exams: rows }) => [name, rows.length]), [['YUSUF TUNA ÖRNEK', 3]]);
+  assert.equal(deduplicateArchiveState({ exams, students: [
+    unnumbered, abbreviated, { ...candidate, numara: '0' },
+  ] }).state.students.length, 3);
+  assert.equal(deduplicateArchiveState({ exams, students: [
+    unnumbered, { ...abbreviated, exams: [record(1, 10)] },
+  ] }).state.students.length, 2);
   const reversedFullWithoutNumber = {
     ...abbreviated, name: 'ÖRNEK YUSUFTUNA',
   };
@@ -209,6 +218,29 @@ test('numbered profiles recover uniquely abbreviated names without mixing classm
     shortNumbered, reversedFullWithoutNumber,
   ] }).state.students.map(({ name }) => name), ['YUSUF TUNA ÖRNEK']);
 
+});
+
+test('compatible school PDF and list share an archived exam even with a custom name and date', async () => {
+  const file = await parseExamExcel(workbook([headings, student,
+    student.map((cell, index) => index === 0 ? 42 : index === 1 ? 'Deniz ORNEK' : cell),
+    student.map((cell, index) => index === 0 ? 43 : index === 1 ? 'Cem ORNEK' : cell),
+    student.map((cell, index) => index === 0 ? 44 : index === 1 ? 'Mert ORNEK' : cell),
+  ]), 'sirali.pdf', { examDate: '2026-11-15' });
+  const [firstRow, ...others] = file.records;
+  const ranked = { ...firstRow, numara: '0', record: { ...firstRow.record, dereceler: { okul: 1 } } };
+  const sameName = { ...ranked, record: { ...ranked.record, lgsPuan: 350, dereceler: { okul: 9 } } };
+  const parsed = { ...file, records: [ranked, ...others.slice(0, 2), sameName] };
+  const original = {
+    ...parsed, examMeta: { ...parsed.examMeta, id: 'arsiv', name: 'Özel ad', examDate: '2026-11-28', fileName: 'karneler.pdf' },
+    records: parsed.records.slice(0, 3).map((row) => ({ ...row, record: { ...row.record, examDate: '2026-11-28' } })),
+  };
+  const first = importExamBundle(EMPTY_ARCHIVE_STATE, original);
+  const reconciled = importExamBundle(first.state, parsed);
+  assert.equal(reconciled.status, 'updated');
+  assert.deepEqual(reconciled.state.exams.map(({ id, studentCount }) => [id, studentCount]), [['arsiv', 4]]);
+  assert.ok(reconciled.state.students.every((profile) => profile.exams[0].examDate === '2026-11-28'));
+  assert.equal(importExamBundle(reconciled.state, parsed).status, 'duplicate');
+  assert.equal(reconciled.state.students.filter(({ name }) => name === firstRow.name).length, 2);
 });
 
 test('branch spreadsheets accept a single subject and keep net-only counts unknown', () => {
