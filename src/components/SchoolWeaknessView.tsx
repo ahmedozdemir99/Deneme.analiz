@@ -49,24 +49,20 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
   }, [state, selectedClass, selectedSubject, selectedExamId]);
 
   const subjectUrgentStudents = useMemo(() => {
-    const focusSubject: SubjectKey = selectedSubject === 'ALL' ? 'matematik' : selectedSubject;
+    const subjects = selectedSubject === 'ALL' ? SUBJECT_LIST.map(s => s.key) : [selectedSubject];
     return state.students
-      .filter((s) => selectedClass === 'ALL' || s.sinif === selectedClass)
-      .map((student) => {
+      .filter(student => selectedClass === 'ALL' || student.sinif === selectedClass)
+      .flatMap(student => {
         const summary = getStudentSummaryForExam(student, selectedExamId);
-        if (!summary) return null;
-        const sc = summary.latest.subjects[focusSubject];
-        return { student, score: sc, lgs: summary.latest.lgsPuan };
+        if (!summary) return [];
+        return subjects.flatMap(subject => {
+          const score = summary.latest.subjects[subject];
+          if (!score || score.soru <= 0 || !(score.basariYuzdesi < 35 || score.net <= 0)) return [];
+          return [{ student, subject, score }];
+        });
       })
-      .filter(
-        (x): x is NonNullable<typeof x> =>
-          Boolean(x && (x.score.basariYuzdesi < 35 || x.score.net <= 0))
-      )
-      .sort((a, b) => a.score.net - b.score.net)
-      .slice(0, 15);
+      .sort((a, b) => a.score.net / a.score.soru - b.score.net / b.score.soru);
   }, [state.students, selectedClass, selectedSubject, selectedExamId]);
-
-  const activeFocusSubject: SubjectKey = selectedSubject === 'ALL' ? 'matematik' : selectedSubject;
 
   return (
     <div className="space-y-6">
@@ -190,7 +186,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
               Destek Gerektiren Öğrenciler
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              {SUBJECT_MAP[activeFocusSubject].label} dersinde %35 altı veya 0/negatif net yapanlar
+              {selectedSubject === 'ALL' ? 'Tüm derslerde' : SUBJECT_MAP[selectedSubject].label + ' dersinde'} %35 altı veya 0/negatif net yapanlar ({subjectUrgentStudents.length} ders kaydı)
             </p>
           </div>
 
@@ -200,9 +196,9 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
             </div>
           ) : (
             <div className="max-h-[600px] divide-y divide-slate-100 overflow-y-auto">
-              {subjectUrgentStudents.map(({ student, score }) => (
+              {subjectUrgentStudents.map(({ student, subject, score }) => (
                 <button
-                  key={student.id}
+                  key={`${student.id}_${subject}`}
                   type="button"
                   onClick={() => onSelectStudent(student.id)}
                   className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-slate-50"
@@ -210,7 +206,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                   <div className="min-w-0">
                     <div className="truncate text-xs font-bold text-slate-900">{student.name}</div>
                     <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                      {student.sinif} · {score.dogru}D · {score.yanlis}Y · {score.bos}B
+                      {student.sinif} · {SUBJECT_MAP[subject].label} · {score.dogru}D · {score.yanlis}Y · {score.bos}B
                     </div>
                   </div>
                   <div className="ml-2 flex items-center gap-2">
