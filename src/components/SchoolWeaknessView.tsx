@@ -68,7 +68,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
           if (!scores.length) return [];
           const pct = scores.reduce((sum, s) => sum + 100 * s.dogru / s.soru, 0) / scores.length;
           const net = scores.reduce((sum, s) => sum + s.net, 0) / scores.length;
-          const tier = pct < critical || net <= 0 ? 'critical' : pct < threshold ? 'priority' : pct < 70 ? 'develop' : 'adequate';
+          const tier = pct < critical || net <= 0 ? 'critical' : pct < threshold ? 'priority' : pct < 70 ? 'develop' : pct < 85 ? 'good' : 'very-good';
           if (level === 'support' ? !['critical','priority'].includes(tier) : level !== 'all' && tier !== level) return [];
           const last = scores[scores.length - 1];
           const prev = scores[scores.length - 2];
@@ -210,7 +210,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
               <label>Acil eşik (%)<input className="mt-1 w-full rounded border p-2" type="number" min={0} max={threshold} value={critical} onChange={e => setCritical(Math.max(0, Math.min(threshold, Number(e.target.value))))} /></label>
               <label>Destek eşiği (%)<input className="mt-1 w-full rounded border p-2" type="number" min={critical} max={70} value={threshold} onChange={e => setThreshold(Math.max(critical, Math.min(70, Number(e.target.value))))} /></label>
               <label className="col-span-2">Destek düzeyi<select className="mt-1 w-full rounded border p-2" value={level} onChange={e => setLevel(e.target.value)}>
-                <option value="support">Acil ve öncelikli destek</option><option value="critical">Acil destek</option><option value="priority">Öncelikli destek</option><option value="develop">Geliştirilmeli</option><option value="adequate">Yeterli</option><option value="all">Tüm düzeyler</option>
+                <option value="support">Acil ve öncelikli destek</option><option value="critical">Acil destek</option><option value="priority">Öncelikli destek</option><option value="develop">Geliştirilmeli</option><option value="good">İyi</option><option value="very-good">Çok iyi</option><option value="all">Tüm düzeyler</option>
               </select></label>
             </div>
           </div>
@@ -233,7 +233,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                     <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
                       {student.sinif} · {SUBJECT_MAP[subject].label} · {count} deneme
                     </div>
-                    <div className="mt-1 text-[11px]">{tier === 'critical' ? 'Acil destek' : tier === 'priority' ? 'Öncelikli destek' : tier === 'develop' ? 'Geliştirilmeli' : 'Yeterli'}{delta !== null && delta < 0 ? ' · Düşüş: ' + formatTrNumber(delta, 1) + ' puan' : ''}</div>
+                    <div className="mt-1 text-[11px]">{tier === 'critical' ? 'Acil destek' : tier === 'priority' ? 'Öncelikli destek' : tier === 'develop' ? 'Geliştirilmeli' : tier === 'good' ? 'İyi' : 'Çok iyi'}{delta !== null && delta < 0 ? ' · Düşüş: ' + formatTrNumber(delta, 1) + ' puan' : ''}</div>
                   </div>
                   <div className="ml-2 flex items-center gap-2">
                     <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
