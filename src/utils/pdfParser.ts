@@ -864,6 +864,58 @@ interface ParsedSonucBelgesi {
   kazanimlar: KazanimResult[];
 }
 
+
+/** AKBIM-KOC horizontal score table and topic analysis report. */
+function parseAkbimPage(tokens: TextToken[]): ParsedSonucBelgesi | null {
+  const lines = clusterLines(tokens, 1.8);
+  const rows = lines.map(l => l.tokens.map(t => t.str.trim()).join(' ').trim());
+  const norm = rows.map(normalizeTurkish);
+  const find = (label: string) => norm.findIndex(s => s.startsWith(label));
+  const header = find('MEB KODU');
+  const q = find('SORU SAYISI');
+  const d = find('DOGRU CEVAP');
+  const y = find('YANLIS CEVAP');
+  const n = find('NET SAYISI');
+  if ([header,q,d,y,n].some(i => i < 0) || !norm.some(s => s.includes('DERSLERE VE KONULARA GORE SINAV ANALIZI'))) return null;
+  const nums = (i: number) => i < 0 ? [] : (rows[i].match(/-?\d+(?:[.,]\d+)?/g) || []).map(v => parseTrNumber(v)!);
+  const qs = nums(q), ds = nums(d), ys = nums(y), ns = nums(n);
+  if ([qs,ds,ys,ns].some(a => a.length < 7) || qs.slice(0,7).join(',') !== '20,20,10,20,10,10,90') return null;
+  const identity = rows.slice(header+1,q).join(' ');
+  const id = identity.match(/\b\d{6}\s+(\d{1,2}\s*[\/.-]\s*[A-ZÇĞİÖŞÜ]+)\s+(.+?)\s+(\d{4}\s*-\s*\d{4}.*?)(?=\s+DERSLER|$)/i);
+  const number = identity.match(/\*+\s*-\s*(\d+)/);
+  const score = rows.join('\n').match(/PUANI\s+(\d+[,.]\d+)/i);
+  if (!id || !number || !score) return null;
+  const keys: SubjectKey[] = ['turkce','matematik','din','fen','tarih','ingilizce'];
+  const school = nums(find('KURUM NET ORT'));
+  const general = nums(find('SINAV NET ORT'));
+  const subjects = {} as Record<SubjectKey, SubjectScore>;
+  for (let i=0;i<keys.length;i++) {
+    if (ds[i]<0 || ys[i]<0 || ds[i]+ys[i]>qs[i]) return null;
+    subjects[keys[i]] = createSubjectScore(keys[i],ds[i],ys[i],ns[i],qs[i],{kurumOrt:school[i],genelOrt:general[i]});
+  }
+  const kazanimlar: KazanimResult[] = [];
+  let subject: SubjectKey | null = null;
+  const topicStart = norm.findIndex(s => s.includes('DERSLERE VE KONULARA GORE SINAV ANALIZI'));
+  for (const row of rows.slice(topicStart+1)) {
+    const label = normalizeTurkish(row);
+    const exact: Record<string, SubjectKey> = {'TURKCE':'turkce','MATEMATIK':'matematik','DIN KULTURU':'din','FEN BILGISI':'fen','SOSYAL BILGILER':'tarih','YABANCI DIL':'ingilizce'};
+    if (exact[label]) { subject=exact[label]; continue; }
+    const m = row.match(/^(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*%?$/);
+    if (!subject || !m) continue;
+    const [soru,dogru,yanlis,basariYuzdesi] = m.slice(2).map(Number);
+    if (soru<=0 || dogru+yanlis>soru || basariYuzdesi>100) continue;
+    kazanimlar.push({subject,text:m[1].trim(),soru,dogru,yanlis,bos:soru-dogru-yanlis,basariYuzdesi});
+  }
+  const dereceler: ExamRanks = {}, katilimlar: ExamParticipants = {};
+  for (const [label,key] of [['OKUL DERECESI','okul'],['SUBE DERECESI','sinif'],['ILCE DERECESI','ilce']] as const) {
+    const i=norm.findIndex(s=>s.includes(label));
+    if(i<0) continue;
+    const m=rows[i].match(/([\d.]+)\s+([\d.]+)\s*$/);
+    if(m){dereceler[key]=Number(m[1].replace(/\./g,''));katilimlar[key]=Number(m[2].replace(/\./g,''));}
+  }
+  return {examName:id[3].trim(),schoolName:rows[0].replace(/SINAV SONUÇ BELGESİ/i,'').trim(),location:'',numara:number[1],name:id[2].trim(),sinif:normalizeClassName(id[1]),lgsPuan:parseTrNumber(score[1])!,dereceler,katilimlar,subjects,toplam:createTotalScore(subjects,{soru:qs[6],dogru:ds[6],yanlis:ys[6],net:ns[6],kurumOrt:school[6],genelOrt:general[6]}),kazanimlar};
+}
+
 function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSonucBelgesi | null {
   // Detect whether page is two-column (left score card + right DERSLERE GÖRE ANALİZ / KAZANIM)
   const rightAnalysisMarker = tokens.find(
@@ -1313,7 +1365,7 @@ export async function parseExamPdf(
       headerProbe.includes('BIREYSEL KARNE')
     ) {
       activeTabularLayout = null;
-      const parsed = parseSonucBelgesiPage(tokens, pageWidth);
+      const parsed = parseAkbimPage(tokens) ?? parseSonucBelgesiPage(tokens, pageWidth);
       if (parsed) sonucPages.push(parsed);
       options?.onProgress?.(pageNum, totalPages);
       continue;
