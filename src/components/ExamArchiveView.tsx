@@ -51,6 +51,24 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const jsonInputRef = useRef<HTMLInputElement>(null);
 
   const sortedExams = [...state.exams].sort((a, b) => a.examOrder - b.examOrder);
+  const schoolCounts = React.useMemo(() => {
+    const counts = new Map<string, Set<number>>();
+    for (const student of state.students) {
+      for (const record of student.exams) {
+        const schoolCount = record.katilimlar?.okul;
+        if (!schoolCount || !Number.isSafeInteger(schoolCount)) continue;
+        const values = counts.get(record.examId) ?? new Set<number>();
+        values.add(schoolCount);
+        counts.set(record.examId, values);
+      }
+    }
+    return new Map([...counts].filter(([, values]) => values.size === 1)
+      .map(([examId, values]) => [examId, [...values][0]]));
+  }, [state.students]);
+  const coverage = sortedExams.flatMap((exam) => {
+    const expected = schoolCounts.get(exam.id);
+    return expected && expected > exam.studentCount ? [{ exam, expected }] : [];
+  });
 
   const handleExportBackup = () => {
     const blob = new Blob([makeArchiveJson(state)], { type: 'application/json' });
@@ -78,6 +96,16 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {coverage.length > 0 && (
+        <section aria-label="PDF sonuç kapsamı" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">Okul katılımcı sayısı arşivdeki sonuç sayısından fazla</p>
+          <ul className="mt-1 space-y-1">
+            {coverage.map(({ exam, expected }) => (
+              <li key={exam.id} className="break-words">{exam.name} · Arşivde {exam.studentCount} sonuç, PDF’de {expected} okul katılımcısı</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900">Yüklenen Deneme Arşivi</h1>

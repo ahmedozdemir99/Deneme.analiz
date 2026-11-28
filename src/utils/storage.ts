@@ -7,7 +7,7 @@ import {
   StudentExamRecord,
   StudentProfile,
 } from '../types/exam';
-import { buildStudentKey, examRosterKey, normalizeClassName, normalizeTurkish } from './examLabels';
+import { buildStudentKey, examRosterKey, expandAbbreviatedName, normalizeClassName, normalizeTurkish } from './examLabels';
 import { isAttendedExamRecord, sameResultScores } from './analytics';
 
 const STORAGE_KEY = 'lgs_deneme_arsivi_v1';
@@ -90,7 +90,8 @@ function findStudentMatch(
       score = sharedExams.length ? 5 : 4;
     } else if (name === candidateName || sortedName === buildSortedTokensSignature(student.name)) {
       score = sameClass ? 3 : 2;
-    } else if (sameClass && sameNumber && name.length >= 6 && editDistance(name, candidateName) <= 2) {
+    } else if (sameClass && sameNumber && (expandAbbreviatedName(incoming.name, student.name) ||
+      expandAbbreviatedName(student.name, incoming.name) || (name.length >= 6 && editDistance(name, candidateName) <= 2))) {
       score = 1;
     }
     if (score > bestScore) {
@@ -175,22 +176,6 @@ function mergeStudentExamRecords(
   });
 }
 
-function expandAbbreviatedName(shortName: string, fullName: string): string | undefined {
-  const short = normalizeTurkish(shortName).split(' ');
-  const full = normalizeTurkish(fullName).split(' ');
-  if (short.length !== 2 || short.some((part) => part.length < 3) || short[1] !== full.at(-1)) {
-    return undefined;
-  }
-  if (full.length > 2 && full[0] === short[0]) return fullName;
-  // Some result exports join the first and middle names into a single word.
-  if (full.length !== 2 || !full[0].startsWith(short[0]) || full[0].length < short[0].length + 3) {
-    return undefined;
-  }
-  const [givenNames, ...surname] = fullName.normalize('NFC').trim().split(/\s+/);
-  if (!/^\p{L}+$/u.test(givenNames) || normalizeTurkish(givenNames) !== full[0]) return undefined;
-  return [givenNames.slice(0, short[0].length), givenNames.slice(short[0].length), ...surname].join(' ');
-}
-
 function mergeAbbreviatedProfiles(profiles: StudentProfile[]): StudentProfile[] {
   const numbered = profiles.filter(({ numara }) => cleanStudentNo(numara));
   const proposals = new Map<StudentProfile, Array<{ alias: StudentProfile; fullName: string }>>();
@@ -198,9 +183,11 @@ function mergeAbbreviatedProfiles(profiles: StudentProfile[]): StudentProfile[] 
     if (cleanStudentNo(alias.numara) || !alias.exams.length || !/^\d{1,2}-[A-ZÇĞİÖŞÜ]$/.test(alias.sinif)) continue;
     const candidates = numbered.flatMap((student) => {
       if (alias.sinif !== student.sinif || !student.exams.length) return [];
-      const sameName = buildNameSignature(alias.name) === buildNameSignature(student.name);
-      const fullName = expandAbbreviatedName(alias.name, student.name);
-      return sameName || fullName ? [{ student, fullName }] : [];
+      const sameName = buildNameSignature(alias.name) === buildNameSignature(student.name) ||
+        buildSortedTokensSignature(alias.name) === buildSortedTokensSignature(student.name);
+      const fullName = expandAbbreviatedName(alias.name, student.name) ??
+        expandAbbreviatedName(student.name, alias.name);
+      return sameName || fullName ? [{ student, fullName: fullName ?? student.name }] : [];
     });
     const match = candidates[0];
     if (candidates.length !== 1 || !match?.fullName ||
@@ -491,10 +478,29 @@ export function replacePdfExamInState(prev: ExamArchiveState, examId: string, bu
 
   const result = mergeExamBundle(deleteExamFromState(prev, examId), {
     ...bundle,
-    examMeta: { ...bundle.examMeta, id: examId, name: existing.name },
+    examMeta: { ...bundle.examMeta, id: examId, name: existing.name, examDate: existing.examDate },
+    records: bundle.records.map((row) => ({ ...row, record: { ...row.record, examDate: existing.examDate } })),
   }, existing.examOrder);
-  if (result.nextState.exams.find((exam) => exam.id === examId)?.studentCount !== bundle.records.length) {
+  const imported = result.nextState.students.filter((student) => student.exams.some((row) => row.examId === examId));
+  if (imported.length !== bundle.records.length) {
     throw new Error('PDF’deki tüm öğrenci sonuçları doğrulanamadı. Arşiv değiştirilmedi.');
+  }
+  const claimed = new Set<string>();
+  let missing = 0;
+  for (const student of prev.students) {
+    const oldRecord = student.exams.find((row) => row.examId === examId);
+    if (!isAttendedExamRecord(oldRecord)) continue;
+    const available = imported.filter(({ id }) => !claimed.has(id));
+    const exact = available.filter((row) => examRosterKey(row.numara, row.name, row.sinif) ===
+      examRosterKey(student.numara, student.name, student.sinif));
+    const previousRank = oldRecord?.dereceler?.okul;
+    const ranked = exact.filter((row) => previousRank && row.exams.find((item) => item.examId === examId)?.dereceler.okul === previousRank);
+    const match = ranked.length === 1 ? ranked[0] : findStudentMatch(available, student, []);
+    if (match) claimed.add(match.id);
+    else missing++;
+  }
+  if (missing) {
+    throw new Error(`Arşivdeki ${missing} öğrenci sonucu bu PDF ile eşleştirilemedi. Mevcut sonuçları korumak için arşiv değiştirilmedi.`);
   }
   return result;
 }

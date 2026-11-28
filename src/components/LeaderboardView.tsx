@@ -1024,9 +1024,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                             ) : (
                               <span
                                 className="text-[10px] font-medium text-slate-400"
-                                title="Öğrenci bu denemeye girmedi — ortalamasına dahil edilmez"
+                                title="Arşivde öğrenciye bağlı bir sonuç yok. Ortalamaya dahil edilmez."
                               >
-                                Girmedi
+                                Sonuç yok
                               </span>
                             )}
                           </td>
@@ -1085,7 +1085,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                         {eIdx + 1}. Deneme — {ex.name}
                                         {!rec && (
                                           <span className="ml-2 text-[10px] font-medium text-amber-700">
-                                            (Girmedi · ortalamaya dahil değil)
+                                            (Sonuç yok · ortalamaya dahil değil)
                                           </span>
                                         )}
                                       </td>

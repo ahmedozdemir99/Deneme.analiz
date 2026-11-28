@@ -1,6 +1,6 @@
 import { SUBJECT_LIST, type ExamArchiveState, type ExamRanks, type KazanimResult, type ParsedExamBundle, type StudentExamRecord } from '../types/exam';
 import { sameResultScores } from './analytics';
-import { normalizeClassName, normalizeTurkish } from './examLabels';
+import { expandAbbreviatedName, normalizeClassName, normalizeTurkish } from './examLabels';
 import { deduplicateArchiveState, mergeExamBundle } from './storage';
 
 export async function resultFileId(buffer: ArrayBuffer, prefix = 'exam') {
@@ -35,8 +35,11 @@ export function matchResult<T extends ResultIdentity>(
   const matching = candidates.filter((candidate) => {
     const otherClass = candidate.sinif ? normalizeClassName(candidate.sinif) : '';
     const otherNo = validNumber(candidate.numara);
-    return name === nameWords(candidate.name) &&
-      (!studentNo || !otherNo || studentNo === otherNo) &&
+    const sameNumber = Boolean(studentNo && studentNo === otherNo);
+    const sameName = name === nameWords(candidate.name);
+    const compatibleName = sameName || (sameNumber && (expandAbbreviatedName(incoming.name, candidate.name) ||
+      expandAbbreviatedName(candidate.name, incoming.name)));
+    return compatibleName && (!studentNo || !otherNo || sameNumber) &&
       (classroom === otherClass || unknownClass(classroom) || unknownClass(otherClass));
   });
   const rank = incoming.dereceler.okul;

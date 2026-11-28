@@ -885,7 +885,7 @@ export function exportLeaderboardToExcel(
     ...SUBJECT_LIST.map((s) => row.avgSubjectNets[s.key]),
     ...sortedExams.flatMap<string | number>((ex) => {
       const rec = row.examMap.get(ex.id);
-      return rec ? [rec.toplam.net, rec.lgsPuan] : ['Girmedi', 'Girmedi'];
+      return rec ? [rec.toplam.net, rec.lgsPuan] : ['Sonuç yok', 'Sonuç yok'];
     }),
   ]);
 
@@ -918,7 +918,7 @@ export function exportLeaderboardToExcel(
     row.avgLgs,
     ...sortedExams.flatMap<string | number>((ex) => {
       const rec = row.examMap.get(ex.id);
-      if (!rec) return [...SUBJECT_LIST.map(() => 'Girmedi'), 'Girmedi', 'Girmedi'];
+      if (!rec) return [...SUBJECT_LIST.map(() => 'Sonuç yok'), 'Sonuç yok', 'Sonuç yok'];
       return [...SUBJECT_LIST.map((s) => rec.subjects[s.key].net), rec.toplam.net, rec.lgsPuan];
     }),
   ]);

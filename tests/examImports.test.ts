@@ -142,6 +142,17 @@ test('re-reading an archived PDF keeps its identity and repairs only that exam',
   assert.deepEqual(restored.students[0].exams.map(({ examId, subjects }) => [examId, subjects.tarih.net]),
     [[old.examMeta.id, 6], ['unrelated', 6]]);
   assert.equal(previous.students[0].exams[0].subjects.tarih.net, 0);
+  const otherStudent = { ...correct.records[0], numara: '902', name: 'Farklı Öğrenci' };
+  const withTwo = mergeExamBundle(EMPTY_ARCHIVE_STATE, {
+    ...old, records: [...old.records, otherStudent],
+  }).nextState;
+  assert.throws(() => replacePdfExamInState(withTwo, old.examMeta.id, correct), /1 öğrenci sonucu.*arşiv değiştirilmedi/i);
+  const sameCountWrongRoster = { ...correct, records: [otherStudent] };
+  assert.throws(() => replacePdfExamInState(previous, old.examMeta.id, sameCountWrongRoster), /1 öğrenci sonucu/);
+  assert.equal(replacePdfExamInState(previous, old.examMeta.id, {
+    ...correct, examMeta: { ...correct.examMeta, examDate: '2026-11-28' },
+  }).nextState.exams[0].examDate, old.examMeta.examDate);
+
 });
 
 test('numbered profiles recover uniquely abbreviated names without mixing classmates or exam rows', async () => {
@@ -182,6 +193,22 @@ test('numbered profiles recover uniquely abbreviated names without mixing classm
   };
   const imported = mergeExamBundle({ exams: exams.slice(0, 2), students: [numbered] }, newBundle).nextState;
   assert.deepEqual(imported.students.map(({ id, exams: rows }) => [id, rows.length]), [['NO_810', 3]]);
+  const surnameFirst = { ...numbered, name: 'ÖRNEK YUSUFTUNA' };
+  for (const numara of ['0', '810']) {
+    const recovered = deduplicateArchiveState({ exams, students: [
+      { ...abbreviated, numara, name: 'ÖRNEK YUSUF' }, surnameFirst,
+    ] }).state;
+    assert.deepEqual(recovered.students.map(({ numara, exams: rows }) => [numara, rows.length]), [['810', 3]]);
+    assert.deepEqual(recovered.exams.map(({ studentCount }) => studentCount), [1, 1, 1]);
+  }
+  const reversedFullWithoutNumber = {
+    ...abbreviated, name: 'ÖRNEK YUSUFTUNA',
+  };
+  const shortNumbered = { ...numbered, name: 'YUSUF ÖRNEK' };
+  assert.deepEqual(deduplicateArchiveState({ exams, students: [
+    shortNumbered, reversedFullWithoutNumber,
+  ] }).state.students.map(({ name }) => name), ['YUSUF TUNA ÖRNEK']);
+
 });
 
 test('branch spreadsheets accept a single subject and keep net-only counts unknown', () => {
@@ -381,7 +408,7 @@ async function rankedRosterPdf(inconsistent = false) {
   return pdf.save();
 }
 
-async function topicReportPdf(options: { number?: string | null; rank?: number | null; score?: string } = {}) {
+async function topicReportPdf(options: { number?: string | null; rank?: number | null; score?: string; numberColumn?: boolean } = {}) {
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595, 842]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -391,10 +418,13 @@ async function topicReportPdf(options: { number?: string | null; rank?: number |
   write('SUBE', 105, 806);
   write('SOYADI - ADI', 195, 806);
   write('SINAV ADI', 425, 806);
-  write('8 / B', 105, 792);
+  write(options.numberColumn ? '8B' : '8 / B', 105, 792);
   write('DENIZ ORNEK', 190, 792);
   write('ORNEK 2. DENEME', 365, 792);
-  if (options.number !== null) write(`***** - ${options.number ?? '00231'}`, 505, 776);
+  if (options.numberColumn) {
+    write('OKUL NO', 300, 806);
+    write(options.number ?? '00231', 302, 792);
+  } else if (options.number !== null) write(`***** - ${options.number ?? '00231'}`, 505, 776);
   write('SINAV TARIHI', 411, 759);
   write('15.11.2026', 505, 759);
   write('PUANI', 423, 738);
@@ -492,6 +522,11 @@ test('text PDF imports branch tables and keeps the complete full-exam roster alo
     assert.deepEqual([topicStudent.record.subjects.tarih.dogru, topicStudent.record.subjects.tarih.yanlis,
       topicStudent.record.subjects.tarih.net, topicStudent.record.toplam.net], [5, 4, 3.67, 14.67]);
     assert.equal(topicStudent.record.kazanimlar.length, 6);
+    const numberedReport = await parseExamPdf(await topicReportPdf({ number: '00917', numberColumn: true }), 'okul-numarali.pdf');
+    assert.deepEqual(numberedReport.records.map(({ numara, sinif, name }) => [numara, sinif, name]), [
+      ['917', '8-B', 'DENIZ ORNEK'],
+    ]);
+
     const repeatedCards = await PDFDocument.create();
     for (const options of [
       { number: null, rank: null },

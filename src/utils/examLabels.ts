@@ -45,6 +45,26 @@ export function examRosterKey(numara: string, name: string, sinif: string): stri
   return JSON.stringify([number, normalizeTurkish(name).replace(/\s/g, ''), normalizeClassName(sinif || '')]);
 }
 
+// Some report cards put the surname first and join two given names into one token.
+export function expandAbbreviatedName(shortName: string, fullName: string): string | undefined {
+  const short = normalizeTurkish(shortName).split(' ');
+  const original = fullName.normalize('NFC').trim().split(/\s+/);
+  if (short.length !== 2 || short.some((part) => part.length < 3) || original.length < 2) return undefined;
+  for (const [given, surname] of [short, [...short].reverse()]) {
+    for (const [surnameIndex, givenIndex] of [[original.length - 1, 0], [0, 1]]) {
+      if (normalizeTurkish(original[surnameIndex]) !== surname) continue;
+      const givenName = original[givenIndex];
+      const normalized = normalizeTurkish(givenName);
+      if (original.length > 2 && normalized === given) return fullName;
+      if (original.length === 2 && /^\p{L}+$/u.test(givenName) && normalized.startsWith(given) &&
+        normalized.length >= given.length + 3) {
+        return [givenName.slice(0, given.length), givenName.slice(given.length), original[surnameIndex]].join(' ');
+      }
+    }
+  }
+  return undefined;
+}
+
 export function matchSubjectLabel(raw: string): SubjectKey | null {
   const norm = normalizeTurkish(raw);
   if (!norm) return null;

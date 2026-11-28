@@ -798,14 +798,18 @@ function parseTopicReportCard(tokens: TextToken[], title: TextToken, pageWidth: 
     line.tokens.some((token) => /^(SOYADI ADI|ADI SOYADI)$/.test(normalizeTurkish(token.str))) &&
     line.tokens.some((token) => normalizeTurkish(token.str) === 'SINAV ADI'));
   const valueLine = lines[identityLine + 1];
+  const numberHeading = lines[identityLine]?.tokens.find((token) =>
+    /^(?:OKUL |OGRENCI )?(?:NO|NUMARA|NUMARASI)$/.test(normalizeTurkish(token.str)));
   const examHeading = lines[identityLine]?.tokens.find((token) => normalizeTurkish(token.str) === 'SINAV ADI');
-  const classToken = valueLine?.tokens.find((token) => /^\d{1,2}\s*[./-]\s*[A-ZÇĞİÖŞÜ]+$/i.test(token.str.trim()));
+  const classToken = valueLine?.tokens.find((token) => /^(?:[5-8]|1[0-2]|9)\s*[./-]?\s*[A-ZÇĞİÖŞÜ]$/i.test(token.str.trim()));
   if (identityLine === -1 || !valueLine || !examHeading || !classToken) return null;
   const examNameX = examHeading.x - pageWidth * 0.14;
-  const name = valueLine.tokens.filter((token) => token.x >= classToken.x + classToken.width && token.x < examNameX)
+  const name = valueLine.tokens.filter((token) => token.x >= classToken.x + classToken.width && token.x < examNameX && (!numberHeading || !/^\d+$/.test(token.str.trim())))
     .map(({ str }) => str.trim()).join(' ');
   const examName = valueLine.tokens.filter((token) => token.x >= examNameX).map(({ str }) => str.trim()).join(' ');
-  const studentNumber = lines.map((line) => line.tokens.map(({ str }) => str).join(' ')
+  const identityNumber = numberHeading && valueLine.tokens.find((token) =>
+    Math.abs(token.x - numberHeading.x) <= 22 && /^\d+$/.test(token.str.trim()));
+  const studentNumber = identityNumber?.str.trim() ?? lines.map((line) => line.tokens.map(({ str }) => str).join(' ')
     .match(/\*+\s*-\s*(\d+)(?=\s|$)/)?.[1]).find(Boolean);
   const sinif = normalizeClassName(classToken.str);
   const locationLine = tokens.find((token) => token.y > lines[identityLine].y &&
