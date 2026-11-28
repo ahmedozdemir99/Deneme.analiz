@@ -24,22 +24,57 @@ export function formatTrDelta(value: number | undefined, decimals = 2): string {
 }
 
 /**
- * Returns true only if the student actually participated in the exam
- * (filters out absent / "Girmedi" rows that have 0 score, 0 correct, 0 wrong, and 0 net).
+ * Legacy records do not distinguish absent sessions from entirely blank sessions.
+ * Require evidence of answers in both sessions; a positive overall score alone is insufficient.
  */
 export function isAttendedExamRecord(rec: StudentExamRecord | undefined | null): boolean {
   if (!rec) return false;
-  if (Number.isFinite(rec.lgsPuan) && rec.lgsPuan > 0) return true;
-  if (rec.toplam && (rec.toplam.dogru > 0 || rec.toplam.yanlis > 0 || rec.toplam.net !== 0)) {
-    return true;
-  }
-  for (const s of SUBJECT_LIST) {
-    const sc = rec.subjects?.[s.key];
-    if (sc && (sc.dogru > 0 || sc.yanlis > 0 || sc.net !== 0)) {
-      return true;
-    }
-  }
-  return false;
+  const hasAnswers = (keys: SubjectKey[]) => keys.some((key) => {
+    const score = rec.subjects?.[key];
+    return !!score && (score.dogru > 0 || score.yanlis > 0 ||
+      (Number.isFinite(score.net) && score.net !== 0));
+  });
+  return hasAnswers(['turkce', 'tarih', 'din', 'ingilizce']) &&
+    hasAnswers(['matematik', 'fen']);
+}
+
+/** Build an analysis-only projection; never modify or delete archived records. */
+export function buildAnalysisState(state: ExamArchiveState): ExamArchiveState {
+  const ids = new Set(state.exams.map(ex => ex.id));
+  const students = state.students.map(student => ({
+    ...student, exams: getAttendedExams(student, ids),
+  })).filter(student => student.exams.length > 0);
+  const mean = (records: StudentExamRecord[], value: (r: StudentExamRecord) => number) =>
+    records.length ? Math.round(records.reduce((sum, r) => sum + value(r), 0) / records.length * 100) / 100 : undefined;
+  const exams = state.exams.map(ex => {
+    const records = students.flatMap(s => s.exams.filter(r => r.examId === ex.id));
+    return {
+      ...ex, studentCount: records.length,
+      schoolAvgLgs: mean(records, r => r.lgsPuan),
+      schoolAvgToplamNet: mean(records, r => r.toplam.net),
+      schoolSubjectNets: Object.fromEntries(SUBJECT_LIST.map(s => [s.key, mean(records, r => r.subjects[s.key].net)])),
+      // External population averages cannot be verified against the attendance rule.
+      generalAvgLgs: undefined, generalAvgToplamNet: undefined, generalSubjectNets: undefined,
+    };
+  });
+  const projected = students.map(student => ({
+    ...student,
+    exams: student.exams.map(record => {
+      const school = students.flatMap(s => s.exams.filter(r => r.examId === record.examId));
+      const group = students.filter(s => s.sinif === student.sinif).flatMap(s => s.exams.filter(r => r.examId === record.examId));
+      const rank = (rows: StudentExamRecord[]) => 1 + rows.filter(r => r.lgsPuan > record.lgsPuan).length;
+      const subjects = { ...record.subjects };
+      for (const s of SUBJECT_LIST) {
+        subjects[s.key] = { ...subjects[s.key], sinifOrt: mean(group, r => r.subjects[s.key].net), kurumOrt: mean(school, r => r.subjects[s.key].net), genelOrt: undefined };
+      }
+      return { ...record, subjects, okulOrtPuan: mean(school, r => r.lgsPuan), genelOrtPuan: undefined,
+        toplam: { ...record.toplam, sinifOrt: mean(group, r => r.toplam.net), kurumOrt: mean(school, r => r.toplam.net), genelOrt: undefined },
+        dereceler: { sinif: rank(group), okul: rank(school) },
+        katilimlar: { sinif: group.length, okul: school.length },
+      };
+    }),
+  }));
+  return { exams, students: projected };
 }
 
 /**
