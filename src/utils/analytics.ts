@@ -280,6 +280,7 @@ export function aggregateStudentKazanimlar(student: StudentProfile): AggregatedK
 
   for (const exam of sorted) {
     for (const k of exam.kazanimlar) {
+      if (k.soru <= 0) continue;
       const key = `${k.subject}__${k.text.toLowerCase().trim()}`;
       const existing = map.get(key);
       if (existing) {
@@ -492,7 +493,7 @@ export function buildSchoolKazanimWeaknesses(
 ): SchoolKazanimWeakness[] {
   const map = new Map<
     string,
-    { subject: SubjectKey; text: string; count: number; correctStudents: number; struggling: number }
+    { subject: SubjectKey; text: string; count: number; correct: number; questions: number; struggling: number }
   >();
 
   for (const student of state.students) {
@@ -505,15 +506,18 @@ export function buildSchoolKazanimWeaknesses(
     if (!target) continue;
 
     for (const k of target.kazanimlar) {
+      if (k.soru <= 0) continue;
       const key = `${k.subject}__${k.text.toLowerCase().trim()}`;
       const entry = map.get(key) ?? {
         subject: k.subject,
         text: k.text,
         count: 0,
-        correctStudents: 0,
+        correct: 0,
+        questions: 0,
         struggling: 0,
       };
-      if (k.dogru > 0) entry.correctStudents += 1;
+      entry.correct += k.dogru;
+      entry.questions += k.soru;
       entry.count += 1;
       if (k.basariYuzdesi < 50) entry.struggling += 1;
       map.set(key, entry);
@@ -525,7 +529,7 @@ export function buildSchoolKazanimWeaknesses(
       subject: e.subject,
       text: e.text,
       studentCount: e.count,
-      avgSuccessPct: Math.round((e.correctStudents / Math.max(1, e.count)) * 100),
+      avgSuccessPct: Math.round((e.correct / e.questions) * 100),
       strugglingStudentCount: e.struggling,
     }))
     .sort((a, b) => a.avgSuccessPct - b.avgSuccessPct);

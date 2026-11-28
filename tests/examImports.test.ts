@@ -7,6 +7,7 @@ import { build } from 'esbuild';
 import * as XLSX from 'xlsx';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { SUBJECT_LIST } from '../src/types/exam';
+import { aggregateStudentKazanimlar, buildSchoolKazanimWeaknesses } from '../src/utils/analytics';
 import { branchLevel, rankBranchStudents, summarizeBranchItems, summarizeBranchOutcomes } from '../src/utils/branchStatistics';
 import { parseBranchExcel } from '../src/utils/branchAnalysis';
 import {
@@ -378,6 +379,65 @@ async function rankedRosterPdf(inconsistent = false) {
   return pdf.save();
 }
 
+async function topicReportPdf() {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([595, 842]);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const write = (text: string, x: number, y: number) => page.drawText(text, { x, y, size: 7, font });
+  write('SINAV SONUC BELGESI', 460, 823);
+  write('ORNEK ORTAOKULU', 42, 821);
+  write('SUBE', 105, 806);
+  write('SOYADI - ADI', 195, 806);
+  write('SINAV ADI', 425, 806);
+  write('8 / B', 105, 792);
+  write('DENIZ ORNEK', 190, 792);
+  write('ORNEK 2. DENEME', 365, 792);
+  write('***** - 00231', 505, 776);
+  write('SINAV TARIHI', 411, 759);
+  write('15.11.2026', 505, 759);
+  write('PUANI', 423, 738);
+  write('242,474', 505, 736);
+  write('OKUL DERECESI', 396, 616);
+  write('7', 472, 615);
+  write('24', 540, 615);
+
+  const labels = ['TURKCE', 'MATEMATIK', 'DIN KULTURU', 'FEN BILGISI', 'SOSYAL BILGILER', 'YABANCI DIL', 'TOPLAM'];
+  write('DERSLER', 30, 776);
+  labels.forEach((label, i) => {
+    if (label === 'SOSYAL BILGILER') {
+      write('SOSYAL', 270, 780);
+      write('BILGILER', 268, 772);
+    } else {
+      write(['TUR', 'MAT', 'DIN', 'FEN', 'SOSYAL', 'ING', 'TOPLAM'][i], [88, 127, 170, 219, 270, 308, 359][i], 776);
+    }
+  });
+  const scores = [
+    ['SORU SAYISI', ['20', '20', '10', '20', '10', '10', '90']],
+    ['DOGRU CEVAP', ['7', '6', '5', '5', '5', '4', '32']],
+    ['YANLIS CEVAP', ['12', '11', '5', '14', '4', '6', '52']],
+    ['NET SAYISI', ['3,00', '2,33', '3,33', '0,33', '3,67', '2,00', '14,67']],
+  ] as const;
+  scores.forEach(([label, cells], i) => {
+    write(label, 22, 759 - i * 14);
+    cells.forEach((cell, j) => write(cell, 94 + j * 45, 759 - i * 14));
+  });
+
+  write('DERSLERE VE KONULARA GORE SINAV ANALIZI', 180, 458);
+  [0, 280].forEach((shift) => {
+    write('KONU ADI', 120 + shift, 447);
+    ['SS', 'D', 'Y', '%'].forEach((metric, i) => write(metric, 251 + i * 12 + shift, 447));
+  });
+  labels.slice(0, 6).forEach((label, i) => {
+    const shift = i < 3 ? 0 : 280;
+    const y = 435 - i % 3 * 23;
+    write(label, 32 + shift, y);
+    write('ORNEK KONU', 22 + shift, y - 9);
+    (i === 1 ? ['0', '0', '0', '0'] : ['4', '1', '2', '25'])
+      .forEach((value, col) => write(value, 253 + col * 12 + shift, y - 9));
+  });
+  return pdf.save();
+}
+
 test('text PDF imports branch tables and keeps the complete full-exam roster alongside report cards', async () => {
   const dir = await mkdtemp(path.resolve('tests/.exam-imports-'));
   try {
@@ -414,6 +474,24 @@ test('text PDF imports branch tables and keeps the complete full-exam roster alo
     assert.equal(deduplicateArchiveState(archived).state.exams[0].studentCount, 2);
     const invalid = await parseExamPdf(await rankedRosterPdf(true), 'hatali-toplam.pdf');
     assert.match(invalid.warnings?.[0] ?? '', /2 satırda/);
+
+    const topicReport = await parseExamPdf(await topicReportPdf(), 'konu-analizli.pdf');
+    assert.equal(topicReport.examMeta.examDate, '2026-11-15');
+    assert.equal(topicReport.examMeta.studentCount, 1);
+    assert.deepEqual(topicReport.warnings, []);
+    const [topicStudent] = topicReport.records;
+    assert.equal(topicStudent.numara, '231');
+    assert.equal(topicStudent.sinif, '8-B');
+    assert.equal(topicStudent.record.lgsPuan, 242.474);
+    assert.equal(topicStudent.record.dereceler.okul, 7);
+    assert.equal(topicStudent.record.katilimlar?.okul, 24);
+    assert.deepEqual([topicStudent.record.subjects.tarih.dogru, topicStudent.record.subjects.tarih.yanlis,
+      topicStudent.record.subjects.tarih.net, topicStudent.record.toplam.net], [5, 4, 3.67, 14.67]);
+    assert.equal(topicStudent.record.kazanimlar.length, 6);
+    const reportState = mergeExamBundle(EMPTY_ARCHIVE_STATE, topicReport).nextState;
+    assert.equal(aggregateStudentKazanimlar(reportState.students[0]).length, 5);
+    assert.deepEqual(buildSchoolKazanimWeaknesses(reportState).map(({ avgSuccessPct }) => avgSuccessPct),
+      Array(5).fill(25));
 
     const row = ['42', 'Ornek Ogrenci', '8-A', '20', '15', '3', '2', '14,00'];
     const options = { subject: 'matematik', questionCount: 20 } as const;

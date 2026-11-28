@@ -744,6 +744,7 @@ function parseTabularListPage(
 
 interface ParsedSonucBelgesi {
   examName: string;
+  examDate?: string;
   schoolName: string;
   location: string;
   numara: string;
@@ -757,6 +758,149 @@ interface ParsedSonucBelgesi {
   subjectRows: Map<SubjectKey, Omit<BranchSourceRow, 'name' | 'number' | 'classroom'>>;
   toplam: SubjectScore;
   kazanimlar: KazanimResult[];
+}
+
+const topicReportTitle = 'DERSLERE VE KONULARA GORE SINAV ANALIZI';
+
+function readTopicReportOutcomes(tokens: TextToken[], title: TextToken, pageWidth: number): KazanimResult[] {
+  const outcomes: KazanimResult[] = [];
+  for (const panel of [tokens.filter((token) => token.x < pageWidth / 2), tokens.filter((token) => token.x >= pageWidth / 2)]) {
+    const lines = clusterLines(panel.filter((token) => token.y < title.y), 2.8);
+    const header = lines.findIndex((line) => line.tokens.some((token) => normalizeTurkish(token.str) === 'KONU ADI'));
+    const firstMetric = lines[header]?.tokens.find((token) => /^SS(?: |$)/.test(normalizeTurkish(token.str)));
+    if (header === -1 || !firstMetric) continue;
+    let subject: SubjectKey | null = null;
+    for (const line of lines.slice(header + 1)) {
+      const label = line.tokens.filter((token) => token.x < firstMetric.x - 8)
+        .map(({ str }) => str.trim()).join(' ');
+      if (!label) continue;
+      const values = line.tokens.filter((token) => token.x >= firstMetric.x - 8)
+        .flatMap(splitMergedNumericToken).map(({ str }) => parseTrNumber(str));
+      if (!values.length) {
+        subject = matchSubjectLabel(label) ?? subject;
+        continue;
+      }
+      if (!subject || values.length !== 4 || values.some((value) => value === null)) continue;
+      const [soru, dogru, yanlis, basariYuzdesi] = values as number[];
+      if (!Number.isInteger(soru) || !Number.isInteger(dogru) || !Number.isInteger(yanlis) ||
+        soru < 0 || dogru < 0 || yanlis < 0 || dogru + yanlis > soru ||
+        basariYuzdesi < 0 || basariYuzdesi > 100 || (soru === 0 && basariYuzdesi !== 0)) continue;
+      outcomes.push({ subject, text: label, soru, dogru, yanlis, bos: soru - dogru - yanlis, basariYuzdesi });
+    }
+  }
+  return outcomes;
+}
+
+function parseTopicReportCard(tokens: TextToken[], title: TextToken, pageWidth: number): ParsedSonucBelgesi | null {
+  const lines = clusterLines(tokens, 3.2);
+  const identityLine = lines.findIndex((line) =>
+    line.tokens.some((token) => /^(SOYADI ADI|ADI SOYADI)$/.test(normalizeTurkish(token.str))) &&
+    line.tokens.some((token) => normalizeTurkish(token.str) === 'SINAV ADI'));
+  const valueLine = lines[identityLine + 1];
+  const examHeading = lines[identityLine]?.tokens.find((token) => normalizeTurkish(token.str) === 'SINAV ADI');
+  const classToken = valueLine?.tokens.find((token) => /^\d{1,2}\s*[./-]\s*[A-ZÇĞİÖŞÜ]+$/i.test(token.str.trim()));
+  if (identityLine === -1 || !valueLine || !examHeading || !classToken) return null;
+  const examNameX = examHeading.x - pageWidth * 0.14;
+  const name = valueLine.tokens.filter((token) => token.x >= classToken.x + classToken.width && token.x < examNameX)
+    .map(({ str }) => str.trim()).join(' ');
+  const examName = valueLine.tokens.filter((token) => token.x >= examNameX).map(({ str }) => str.trim()).join(' ');
+  const studentNumber = tokens.map(({ str }) => str.match(/^\*+\s*-\s*(\d+)\s*$/)?.[1]).find(Boolean);
+  const sinif = normalizeClassName(classToken.str);
+  const locationLine = tokens.find((token) => token.y > lines[identityLine].y &&
+    /ORTAOKUL|OKULU|KOLEJ/.test(normalizeTurkish(token.str)));
+  const place = locationLine?.str.split('/').map((part) => part.trim()).filter(Boolean) ?? [];
+  const location = place.length >= 3 ? place.slice(0, 2).join(' / ') : '';
+  const schoolName = place.length >= 3 ? place.slice(2).join(' / ') : place.join(' / ');
+
+  const scoreHeading = tokens.find((token) => normalizeTurkish(token.str) === 'PUANI');
+  const scoreToken = tokens.find((token) => scoreHeading && token.x >= scoreHeading.x + scoreHeading.width + 10 &&
+    Math.abs(token.y - scoreHeading.y) <= 5 && /^\d{1,3}[,.]\d+$/.test(token.str.trim()));
+  const lgsPuan = parseTrNumber(scoreToken?.str);
+  const subjectHeading = tokens.find((token) => normalizeTurkish(token.str) === 'DERSLER');
+  if (!name || !examName || !scoreHeading || lgsPuan === null || !subjectHeading) return null;
+  const dateHeading = tokens.find((token) => normalizeTurkish(token.str) === 'SINAV TARIHI');
+  const dateToken = tokens.find((token) => dateHeading && token.x > dateHeading.x + dateHeading.width &&
+    Math.abs(token.y - dateHeading.y) <= 4 && /^\d{1,2}[./-]\d{1,2}[./-]\d{4}$/.test(token.str.trim()));
+  const [day, month, year] = dateToken?.str.trim().split(/[./-]/) ?? [];
+  const examDate = year ? `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}` : undefined;
+
+  const resultsPanelX = scoreHeading.x - pageWidth * 0.045;
+  const headerSubjects = tokens.filter((token) => token.x < resultsPanelX && Math.abs(token.y - subjectHeading.y) <= 7)
+    .sort((a, b) => a.x - b.x)
+    .flatMap<SubjectKey | 'toplam'>((token) => {
+      const key = normalizeTurkish(token.str) === 'TOPLAM' ? 'toplam' : matchSubjectLabel(token.str);
+      return key ? [key] : [];
+    });
+  if (headerSubjects.length !== SUBJECT_LIST.length + 1 || new Set(headerSubjects).size !== headerSubjects.length ||
+    headerSubjects.at(-1) !== 'toplam') return null;
+
+  const metrics = (label: string) => lines.find((line) =>
+    line.tokens.some((token) => token.x < subjectHeading.x + 15 && normalizeTurkish(token.str) === label))
+    ?.tokens.filter((token) => token.x < resultsPanelX)
+    .flatMap(splitMergedNumericToken).flatMap(({ str }) => {
+      const value = parseTrNumber(str);
+      return value === null ? [] : [value];
+    });
+  const questions = metrics('SORU SAYISI');
+  const correct = metrics('DOGRU CEVAP');
+  const incorrect = metrics('YANLIS CEVAP');
+  const nets = metrics('NET SAYISI');
+  const schoolNets = metrics('KURUM NET ORT');
+  const generalNets = metrics('SINAV NET ORT');
+  if (!questions || !correct || !incorrect || !nets ||
+    [questions, correct, incorrect, nets].some((row) => row.length !== headerSubjects.length)) return null;
+
+  const subjects = {} as Record<SubjectKey, SubjectScore>;
+  const subjectRows: ParsedSonucBelgesi['subjectRows'] = new Map();
+  for (const [index, key] of headerSubjects.entries()) {
+    if (key === 'toplam') continue;
+    const soru = questions[index];
+    const dogru = correct[index];
+    const yanlis = incorrect[index];
+    if (soru !== SUBJECT_MAP[key].questionCount || !Number.isInteger(dogru) || !Number.isInteger(yanlis) ||
+      dogru < 0 || yanlis < 0 || dogru + yanlis > soru) return null;
+    const bos = soru - dogru - yanlis;
+    subjects[key] = createSubjectScore(key, dogru, yanlis, nets[index], soru, {
+      bosOverride: bos, kurumOrt: schoolNets?.[index], genelOrt: generalNets?.[index],
+    });
+    subjectRows.set(key, { questionCount: soru, correct: dogru, incorrect: yanlis, blank: bos, net: nets[index] });
+  }
+  const calculated = createTotalScore(subjects);
+  const totalIndex = headerSubjects.length - 1;
+  if (questions[totalIndex] !== calculated.soru || correct[totalIndex] !== calculated.dogru ||
+    incorrect[totalIndex] !== calculated.yanlis || Math.abs(nets[totalIndex] - calculated.net) > 0.04) return null;
+
+  const dereceler: ExamRanks = {};
+  const katilimlar: ExamParticipants = {};
+  const rankHeadings = [
+    ['genel', /^(TURKIYE|GENEL)( DERECESI)?$/], ['il', /^IL( DERECESI)?$/],
+    ['ilce', /^ILCE( DERECESI)?$/], ['okul', /^(OKUL|KURUM) DERECESI$/],
+    ['sinif', /^(SUBE|SINIF) DERECESI$/],
+  ] as const;
+  for (const [key, pattern] of rankHeadings) {
+    const rankLabel = tokens.find((token) =>
+      token.x >= resultsPanelX - 16 && token.y < scoreHeading.y && token.y > title.y && pattern.test(normalizeTurkish(token.str)));
+    if (!rankLabel) continue;
+    const values = tokens.filter((token) => token.x > rankLabel.x + rankLabel.width + 4 &&
+      Math.abs(token.y - rankLabel.y) <= 8 && /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(token.str.trim()))
+      .sort((a, b) => a.x - b.x);
+    if (values.length === 2) {
+      dereceler[key] = Number(values[0].str.replace(/\./g, ''));
+      katilimlar[key] = Number(values[1].str.replace(/\./g, ''));
+    }
+  }
+  if (dereceler.genel && katilimlar.genel) {
+    dereceler.yuzdelik = round2(dereceler.genel / katilimlar.genel * 100);
+  }
+  return {
+    examName, examDate, schoolName, location, numara: studentNumber ? String(Number(studentNumber)) : '0',
+    name, sinif, lgsPuan, dereceler, katilimlar, subjects, subjectRows,
+    toplam: createTotalScore(subjects, {
+      ...calculated, net: nets[totalIndex], basariYuzdesi: undefined,
+      kurumOrt: schoolNets?.[totalIndex], genelOrt: generalNets?.[totalIndex],
+    }),
+    kazanimlar: readTopicReportOutcomes(tokens, title, pageWidth),
+  };
 }
 
 function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSonucBelgesi | null {
@@ -1350,6 +1494,8 @@ export async function parseExamPdf(
   let activeTabularLayout: DynamicTableLayout | null = null;
   let activeClassroom: string | undefined;
   let dateFromPdf: string | undefined;
+  let unreadTopicCards = 0;
+  let incompleteTopicCards = 0;
 
   for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
     const page = await pdfDoc.getPage(pageNum);
@@ -1396,6 +1542,21 @@ export async function parseExamPdf(
     // Skip class/school summary-only report cards (ŞUBE KARNESİ / KURUM KARNESİ)
     if (headerProbe.includes('SUBE KARNESI') || headerProbe.includes('KURUM KARNESI') ||
       (!explicitSchoolList && /^(?:DERS BASARI ORANLARI|PUAN) KARSILASTIRMA GRAFIGI/.test(headerProbe))) {
+      activeTabularLayout = null;
+      activeClassroom = undefined;
+      options?.onProgress?.(pageNum, totalPages);
+      continue;
+    }
+
+    const topicTitle = tokens.find((token) => normalizeTurkish(token.str) === topicReportTitle);
+    if (topicTitle) {
+      const report = parseTopicReportCard(tokens, topicTitle, pageWidth);
+      if (report) {
+        sonucPages.push(report);
+        if (new Set(report.kazanimlar.map(({ subject }) => subject)).size !== SUBJECT_LIST.length) incompleteTopicCards++;
+      } else {
+        unreadTopicCards++;
+      }
       activeTabularLayout = null;
       activeClassroom = undefined;
       options?.onProgress?.(pageNum, totalPages);
@@ -1451,7 +1612,7 @@ export async function parseExamPdf(
   const coveredListRows = new Set<string>();
 
   const nowIso = new Date().toISOString();
-  const examDate = options?.examDate || dateFromPdf || nowIso.slice(0, 10);
+  const examDate = options?.examDate || dateFromPdf || sonucPages[0]?.examDate || nowIso.slice(0, 10);
   const examOrder = options?.examOrder ?? 1;
 
   const detectedExamName =
@@ -1588,6 +1749,7 @@ export async function parseExamPdf(
   }
 
   if (records.length === 0) {
+    if (unreadTopicCards) throw new Error('Konu analizli karne bulundu, ancak öğrenci veya puan tablosu doğrulanamadı.');
     throw new Error(
       'PDF dosyasında okunabilir LGS deneme tablosu veya sonuç belgesi bulunamadı. Taranmış resim PDF yerine metin tabanlı deneme sonuç PDF dosyası yükleyin.'
     );
@@ -1685,6 +1847,8 @@ export async function parseExamPdf(
   const unreadSubjects = new Set([...uniqueOkulMap.values()].flatMap((row) => row.unreadSubjects));
   const inconsistentTotals = [...uniqueOkulMap.values()].filter((row) => row.inconsistentTotal).length;
   const warnings = [];
+  if (unreadTopicCards) warnings.push(`${unreadTopicCards} konu analizli karne sayfası doğrulanamadı ve aktarılmadı.`);
+  if (incompleteTopicCards) warnings.push(`${incompleteTopicCards} karnede bazı derslerin konu analizi okunamadı.`);
   if (unreadSubjects.size) {
     warnings.push(`Bazı sonuçlarda şu derslerin değerleri okunamadı: ${[...unreadSubjects].map((key) => SUBJECT_MAP[key].label).join(', ')}.`);
   }
