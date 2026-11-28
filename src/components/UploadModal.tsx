@@ -10,14 +10,15 @@ import {
   RefreshCw,
   Download,
 } from 'lucide-react';
-import { ParsedExamBundle } from '../types/exam';
+import { ExamMeta, ParsedExamBundle } from '../types/exam';
 import { parseExamPdf } from '../utils/pdfParser';
 import { downloadExcelTemplate, parseExamExcel } from '../utils/excelHandler';
 
 interface UploadModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onBundlesParsed: (bundles: ParsedExamBundle[]) => {
+  existingExams: ExamMeta[];
+  onBundlesParsed: (bundles: ParsedExamBundle[], targetExamId?: string) => {
     totalRecords: number;
     matchedCount: number;
     newStudentsCount: number;
@@ -56,12 +57,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   isOpen,
   onClose,
   onBundlesParsed,
+  existingExams,
   nextExamOrder,
   onReloadSamplePdf,
   isLoadingSample,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [targetExamId, setTargetExamId] = useState('');
   const [customExamName, setCustomExamName] = useState('');
   const [examDate, setExamDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [isDragging, setIsDragging] = useState(false);
@@ -134,13 +137,15 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         }
       }
 
-      const stats = onBundlesParsed(bundles);
+      if (targetExamId && bundles.length !== 1) throw new Error('Birleştirmek için tek dosya seçin.');
+      const stats = onBundlesParsed(bundles, targetExamId || undefined);
       setResultSummary({
         ...stats,
         fileNames: selectedFiles.map((f) => f.name),
       });
       setSelectedFiles([]);
       setCustomExamName('');
+      setTargetExamId('');
       setProgressPct(100);
     } catch (err) {
       setErrorMsg(
@@ -158,6 +163,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setErrorMsg(null);
     setResultSummary(null);
     setSelectedFiles([]);
+    setTargetExamId('');
     onClose();
   };
 
@@ -355,6 +361,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           )}
 
           {/* Error */}
+          <label className="block text-sm font-medium text-slate-700">
+            Deneme ekleme yöntemi
+            <select className="mt-1 w-full rounded-lg border p-2" value={targetExamId} onChange={e => setTargetExamId(e.target.value)} disabled={isParsing}>
+              <option value="">Yeni deneme olarak ekle</option>
+              {existingExams.map(ex => <option key={ex.id} value={ex.id}>Birleştir: {ex.name} ({ex.examDate})</option>)}
+            </select>
+            {targetExamId && <span className="text-xs text-amber-700">Yalnızca aynı sınava ait tek dosya seçin. Mevcut deneme korunarak sonuçlar birleştirilir.</span>}
+          </label>
           {errorMsg && (
             <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-red-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
