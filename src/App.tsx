@@ -12,6 +12,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { ExamArchiveState, ParsedExamBundle, StudentExamRecord } from './types/exam';
+import { buildAnalysisState } from './utils/analytics';
 import { parseExamPdf } from './utils/pdfParser';
 import {
   addManualExamToStudent,
@@ -131,10 +132,12 @@ export default function App() {
     return Math.max(...archive.exams.map((e) => e.examOrder)) + 1;
   }, [archive.exams]);
 
+  const analysis = useMemo(() => buildAnalysisState(archive), [archive]);
+
   const selectedStudent = useMemo(() => {
     if (!selectedStudentId) return null;
-    return archive.students.find((s) => s.id === selectedStudentId) ?? null;
-  }, [archive.students, selectedStudentId]);
+    return analysis.students.find((s) => s.id === selectedStudentId) ?? null;
+  }, [analysis.students, selectedStudentId]);
 
   const handleBundlesParsed = useCallback(
     (bundles: ParsedExamBundle[]) => {
@@ -400,27 +403,27 @@ export default function App() {
               </div>
             </div>
             <StudentCardsView
-              exams={archive.exams}
-              students={archive.students}
+              exams={analysis.exams}
+              students={analysis.students}
               onSelectStudent={handleSelectStudent}
               onOpenUpload={() => setIsUploadOpen(true)}
             />
           </div>
         ) : activeTab === 'leaderboard' ? (
           <LeaderboardView
-            state={archive}
+            state={analysis}
             onSelectStudent={handleSelectStudent}
             onOpenUpload={() => setIsUploadOpen(true)}
           />
         ) : activeTab === 'overview' ? (
           <OverviewView
-            state={archive}
+            state={analysis}
             onSelectStudent={handleSelectStudent}
             onOpenUpload={() => setIsUploadOpen(true)}
           />
         ) : activeTab === 'archive' ? (
           <ExamArchiveView
-            state={archive}
+            state={analysis}
             cloud={cloud}
             onOpenUpload={() => setIsUploadOpen(true)}
             onDeleteExam={handleDeleteExam}
@@ -430,7 +433,7 @@ export default function App() {
             isLoadingSample={isLoadingSample}
           />
         ) : (
-          <SchoolWeaknessView state={archive} onSelectStudent={handleSelectStudent} />
+          <SchoolWeaknessView state={analysis} onSelectStudent={handleSelectStudent} />
         )}
       </main>
 
