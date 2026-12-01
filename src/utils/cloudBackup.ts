@@ -404,7 +404,7 @@ export async function appendExamsToCloud(
           if (stored.length + newRecords.length > MAX_EXAMS_PER_STUDENT) {
             throw new Error('Bir öğrenci için bulut yedeği 100 deneme sınırına ulaştı.');
           }
-          if (snapshot.exists() && collection === 'students' && (snapshot.data()?.numara !== (fields as Record<string, unknown>).numara || snapshot.data()?.name !== (fields as Record<string, unknown>).name)) throw new Error('Öğrenci kimliği çakışıyor; kayıt korunmuştur.');
+          if (snapshot.exists() && collection === 'students' && (!sameStudent(snapshot.data() ?? {}, fields))) throw new Error('Öğrenci kimliği çakışıyor (' + id + '); kayıt korunmuştur.');
           if (snapshot.exists() && collection === 'exams' && (snapshot.data()?.name !== fields.name || snapshot.data()?.examDate !== (fields as Record<string, unknown>).examDate)) throw new Error('Deneme kimliği çakışıyor; kayıt korunmuştur.');
           if (!snapshot.exists()) {
             transaction.set(ref, {
@@ -448,6 +448,20 @@ export async function appendExamsToCloud(
  * Smart non-destructive merge when signing in on a device that already has local exams.
  * Prevents overwriting newly uploaded local exams with older cloud state, and vice versa.
  */
+// Compare identity spelling, not presentation (case, Turkish accents, spacing, leading zeroes).
+function identityName(value: unknown): string {
+  return String(value ?? '').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ');
+}
+function identityNumber(value: unknown): string {
+  const number = String(value ?? '').trim();
+  return /^\d+$/.test(number) ? number.replace(/^0+(?=\d)/, '') : number;
+}
+function sameStudent(a: { numara?: unknown; name?: unknown }, b: { numara?: unknown; name?: unknown }): boolean {
+  const name = identityName(a.name);
+  const number = identityNumber(a.numara);
+  return !!name && name === identityName(b.name) && number === identityNumber(b.numara);
+}
+
 function mergePreservingRecords(preferred: ExamArchiveState, fallback: ExamArchiveState): ExamArchiveState {
   const norm = (value: string) => value.toLocaleLowerCase('tr-TR').normalize('NFC').trim().replace(/\s+/g, ' ');
   const exams = new Map(fallback.exams.map(e => [e.id, e]));
@@ -459,7 +473,7 @@ function mergePreservingRecords(preferred: ExamArchiveState, fallback: ExamArchi
   }
   for (const student of preferred.students) {
     const old = students.get(student.id);
-    if (old && (old.numara !== student.numara || norm(old.name) !== norm(student.name))) throw new Error('Öğrenci kimliği çakışıyor. Arşiv korunmuştur.');
+    if (old && (!sameStudent(old, student))) throw new Error('Öğrenci kimliği çakışıyor (' + student.id + '). Arşiv korunmuştur.');
     const records = new Map((old?.exams ?? []).map(r => [r.examId, r]));
     for (const record of student.exams) if (!records.has(record.examId)) records.set(record.examId, record);
     students.set(student.id, { ...(old ?? student), exams: [...records.values()] });
