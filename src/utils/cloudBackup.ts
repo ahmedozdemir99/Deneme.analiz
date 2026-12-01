@@ -1,3 +1,4 @@
+import type { BranchExam } from './branchHistory';
 import { readBranchExams, readBranchBackup, mergeBranchBackup, updateBranchExams } from './branchArchive';
 import {
   collection,
@@ -489,4 +490,169 @@ function mergePreservingRecords(preferred: ExamArchiveState, fallback: ExamArchi
 export function mergeLocalAndCloudArchives(local: ExamArchiveState, cloud: ExamArchiveState): { merged: ExamArchiveState; localHadUniqueData: boolean } {
   const merged = mergePreservingRecords(local, cloud);
   return { merged, localHadUniqueData: merged.exams.length > cloud.exams.length || merged.students.length > cloud.students.length || merged.students.some(st => st.exams.length > (cloud.students.find(c => c.id === st.id)?.exams.length ?? 0)) };
+}
+
+/** Manual exact shared snapshot. The root and all changed records commit atomically. */
+type SnapshotGroup = 'exams' | 'students' | 'branches';
+const SNAPSHOT_GROUPS: SnapshotGroup[] = ['exams', 'students', 'branches'];
+
+function snapshotFingerprint(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : Number(a !== b)));
+  }) ?? '';
+}
+function snapshotRevisionEqual(a: unknown, b: unknown): boolean {
+  if (a instanceof Timestamp && b instanceof Timestamp) return a.isEqual(b);
+  return a === b;
+}
+function snapshotPayload(data: Record<string, unknown>) {
+  const { createdAt, updatedAt, ownerId, ...payload } = data;
+  return payload;
+}
+async function readSharedDocuments(uid: string) {
+  verify(uid);
+  const root = doc(sharedDb, 'denemeArchives', SHARED);
+  const before = await getDocFromServer(root);
+  const groups = await Promise.all(SNAPSHOT_GROUPS.map(async group => ({
+    group,
+    snapshot: await getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, group)),
+  })));
+  const after = await getDocFromServer(root);
+  verify(uid);
+  if (before.exists() !== after.exists() ||
+      !snapshotRevisionEqual(before.data()?.updatedAt, after.data()?.updatedAt)) {
+    throw new Error('Ortak arşiv başka bir cihazda güncellendi. İşlemi yeniden deneyin.');
+  }
+  return { root, before, groups };
+}
+
+export async function readSharedSnapshot(uid: string): Promise<{
+  exists: boolean; archive: ExamArchiveState; branches: BranchExam[]; lastBackupAt: Date | null;
+}> {
+  const { before, groups } = await readSharedDocuments(uid);
+  const exams: ExamMeta[] = [];
+  const students: StudentProfile[] = [];
+  let branches: BranchExam[] = [];
+  for (const { group, snapshot } of groups) {
+    for (const item of snapshot.docs) {
+      const data = item.data();
+      if (data.ownerId !== SHARED || data.id !== item.id) {
+        throw new Error('Ortak arşivde kimliği doğrulanamayan kayıt var. Yerel arşiv değiştirilmedi.');
+      }
+      if (group === 'exams') exams.push(snapshotPayload(data) as unknown as ExamMeta);
+      if (group === 'students') students.push(snapshotPayload(data) as unknown as StudentProfile);
+    }
+    if (group === 'branches') branches = readBranchBackup(snapshot.docs.map(item => item.data().exam));
+  }
+  const ids = new Set(exams.map(exam => exam.id));
+  if (students.some(student => !Array.isArray(student.exams) || student.exams.some(record => !ids.has(record.examId)))) {
+    throw new Error('Bulut arşivinde bağlı denemesi bulunmayan öğrenci sonucu var. Yerel arşiv değiştirilmedi.');
+  }
+  const stamp = before.data()?.lastBackupAt;
+  return { exists: before.exists() || exams.length > 0 || students.length > 0 || branches.length > 0,
+    archive: { exams: exams.sort((a,b) => a.examOrder-b.examOrder), students }, branches,
+    lastBackupAt: stamp instanceof Timestamp ? stamp.toDate() : null };
+}
+
+export async function replaceSharedSnapshot(
+  uid: string, displayName: string, archive: ExamArchiveState, branchExams: BranchExam[],
+  onProgress?: (completed: number, total: number) => void,
+): Promise<Date | null> {
+  verify(uid);
+  const exams = archive.exams.filter(exam => !exam.isSample && !exam.id.startsWith('bilge-ornek-'));
+  const allIds = new Set(archive.exams.map(exam => exam.id));
+  const examIds = new Map(exams.map(exam => [exam.id, sanitizeFirestoreId(exam.id, 'exam')]));
+  if (allIds.size !== archive.exams.length || new Set(examIds.values()).size !== exams.length) {
+    throw new Error('Yerel arşivde yinelenen deneme kimliği var. Bulut değiştirilmedi.');
+  }
+  const branches = readBranchBackup(branchExams);
+  if (!exams.length && !branches.length) throw new Error('Boş arşiv buluta yazılmaz. Yanlışlıkla tüm okul arşivinin silinmesi engellendi.');
+  const students = archive.students.flatMap(student => {
+    if (student.exams.some(record => !allIds.has(record.examId))) {
+      throw new Error('Yerel arşivde bağlı denemesi bulunmayan sonuç var. Bulut değiştirilmedi.');
+    }
+    const records = student.exams.filter(record => examIds.has(record.examId));
+    if (!records.length) return [];
+    if (records.length > MAX_EXAMS_PER_STUDENT || new Set(records.map(record => record.examId)).size !== records.length) {
+      throw new Error('Bir öğrencide mükerrer sonuç veya deneme sayısı sınırı var. Bulut değiştirilmedi.');
+    }
+    return [{ ...student, id: sanitizeFirestoreId(student.id, 'stu'), exams: records.map(record => ({ ...record, examId: examIds.get(record.examId)! })) }];
+  });
+  if (exams.length > 500 || students.length > 5000) throw new Error('Arşiv Firebase yedek sınırını aşıyor.');
+  const desired = new Map<string, { group: SnapshotGroup; id: string; fields: Record<string, unknown> }>();
+  const add = (group: SnapshotGroup, id: string, fields: Record<string, unknown>) => {
+    const key = group + '/' + id;
+    if (desired.has(key)) throw new Error('Yerel arşivde yinelenen kayıt kimliği var. Bulut değiştirilmedi.');
+    desired.set(key, { group, id, fields: stripUndefinedDeep({ ...fields, id, ownerId: SHARED }) });
+  };
+  for (const exam of exams) add('exams', examIds.get(exam.id)!, { ...exam });
+  for (const student of students) add('students', student.id, { ...student });
+  for (const exam of branches) add('branches', sanitizeFirestoreId(exam.id, 'branch'), { exam });
+  const { root, before, groups } = await readSharedDocuments(uid);
+  type CurrentDoc = (typeof groups)[number]['snapshot']['docs'][number];
+  const existing = new Map<string, CurrentDoc>();
+  const counts = { exams: 0, students: 0, branches: 0 };
+  const removed = { exams: 0, students: 0, branches: 0 };
+  for (const { group, snapshot } of groups) for (const item of snapshot.docs) {
+    if (item.data().ownerId !== SHARED || item.data().id !== item.id) {
+      throw new Error('Ortak arşivde kimliği doğrulanamayan kayıt var. Bulut değiştirilmedi.');
+    }
+    const key = group + '/' + item.id;
+    existing.set(key, item);
+    counts[group]++;
+    if (!desired.has(key)) removed[group]++;
+  }
+  const changes = [...desired.entries()].filter(([key, value]) => {
+    const old = existing.get(key);
+    if (!old) return true;
+    return snapshotFingerprint(snapshotPayload(old.data())) !== snapshotFingerprint(snapshotPayload(value.fields));
+  });
+  const deletions = [...existing.entries()].filter(([key]) => !desired.has(key));
+  if (changes.length + deletions.length > 499) {
+    throw new Error('Tek seferde güvenli kaydedilebilecek değişiklik sınırı aşıldı. Bulut değiştirilmedi; JSON yedeğinizi saklayın.');
+  }
+  const last = before.data()?.lastBackupAt;
+  const lastText = last instanceof Timestamp ? last.toDate().toLocaleString('tr-TR') : 'bilinmiyor';
+  const message = [
+    'ORTAK BULUT ARŞİVİNİ GÜNCELLE',
+    'Bulut: ' + counts.exams + ' LGS, ' + counts.students + ' öğrenci, ' + counts.branches + ' branş denemesi.',
+    'Cihaz: ' + exams.length + ' LGS, ' + students.length + ' öğrenci, ' + branches.length + ' branş denemesi.',
+    'Buluttan kaldırılacak belgeler: ' + removed.exams + ' LGS, ' + removed.students + ' öğrenci, ' + removed.branches + ' branş.',
+    'Son bulut kaydı: ' + lastText,
+    'Cihazdaki güncel sonuçlar ve düzenlemeler bulutun yerini alacak. Diğer öğretmenler de bu sürümü görecek. Yerelde bulunmayan sonuçlar kaldırılacak. Devam edilsin mi?'
+  ].join('\n\n');
+  if (!window.confirm(message)) return null;
+  onProgress?.(0, changes.length + deletions.length + 1);
+  verify(uid);
+  await runTransaction(sharedDb, async tx => {
+    verify(uid);
+    const latest = await tx.get(root);
+    if (before.exists() !== latest.exists() ||
+        !snapshotRevisionEqual(before.data()?.updatedAt, latest.data()?.updatedAt)) {
+      throw new Error('Ortak arşiv başka bir cihazda güncellendi. Önce güncel arşivi geri yükleyip kontrol edin.');
+    }
+    const updates = await Promise.all(changes.map(async ([key, value]) => {
+      const ref = doc(sharedDb, 'denemeArchives', SHARED, value.group, value.id);
+      return { key, value, ref, current: await tx.get(ref) };
+    }));
+    const deletes = await Promise.all(deletions.map(async ([key, old]) => ({ key, ref: old.ref, current: await tx.get(old.ref) })));
+    for (const { key, current } of [...updates, ...deletes]) {
+      const old = existing.get(key);
+      if (!!old !== current.exists() || !snapshotRevisionEqual(old?.data()?.updatedAt, current.data()?.updatedAt)) {
+        throw new Error('Ortak kayıt başka bir cihazda değişti. Bulut değiştirilmedi.');
+      }
+    }
+    verify(uid);
+    for (const { value, ref, current } of updates) {
+      tx.set(ref, { ...value.fields, createdAt: current.exists() ? current.data()!.createdAt : serverTimestamp(), updatedAt: serverTimestamp() });
+    }
+    for (const { ref } of deletes) tx.delete(ref);
+    tx.set(root, { ownerId: SHARED, displayName: clampString(displayName, MAX_DISPLAY_NAME_LEN, 'Öğretmen'),
+      examCount: exams.length, studentCount: students.length,
+      createdAt: latest.exists() ? latest.data()!.createdAt : serverTimestamp(),
+      lastBackupAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  });
+  onProgress?.(changes.length + deletions.length + 1, changes.length + deletions.length + 1);
+  return new Date();
 }
