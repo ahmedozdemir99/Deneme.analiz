@@ -18,6 +18,7 @@ export function readBranchExams(): BranchExam[] {
 export function updateBranchExams(update: (exams: BranchExam[]) => BranchExam[]) {
   const next = update(readBranchExams());
   localStorage.setItem(archiveKey, JSON.stringify(next));
+  window.dispatchEvent(new Event('deneme-branch-archive-changed'));
   return next;
 }
 
