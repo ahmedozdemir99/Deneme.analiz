@@ -1,3 +1,4 @@
+import { readBranchExams, updateBranchExams } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getRedirectResult,
@@ -10,9 +11,8 @@ import {
 import { auth, firebaseProjectId, googleProvider } from '../firebase';
 import { ExamArchiveState } from '../types/exam';
 import {
-  backupFullArchiveToCloud,
-  loadArchiveFromCloud,
-  mergeLocalAndCloudArchives,
+  replaceSharedSnapshot,
+  readSharedSnapshot,
 } from '../utils/cloudBackup';
 
 const PENDING_EXAMS_KEY = 'lgs_pending_cloud_exams_v2';
@@ -224,12 +224,14 @@ export function useCloudBackup(
       setErrorCode(null);
       try {
         const source = archiveRef.current;
-        const timestamp = await backupFullArchiveToCloud(
+        const timestamp = await replaceSharedSnapshot(
           activeUser.uid,
           activeUser.displayName || activeUser.email || 'Öğretmen',
-          source
+          source,
+          readBranchExams()
         );
         if (userRef.current?.uid !== activeUser.uid) return false;
+        if (!timestamp) { setSyncStatus('idle'); return false; }
         if (archiveRef.current === source) pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         persistBackupTimestamp(timestamp);
@@ -238,7 +240,7 @@ export function useCloudBackup(
       } catch (error) {
         if (userRef.current?.uid !== activeUser.uid) return false;
         const friendly = parseFriendlyError(error);
-        setErrorMessage(friendly.message + ' Bazı kayıtlar gönderilmiş olabilir. Yerel arşivi koruyup manuel yedeklemeyi tekrar deneyin.');
+        setErrorMessage(friendly.message + ' Yedekleme tek işlem olarak yapılır; yerel arşivinizi koruyun.');
         setErrorCode(friendly.code);
         setSyncStatus('error');
         return false;
@@ -266,14 +268,20 @@ export function useCloudBackup(
     setErrorMessage(null);
     setErrorCode(null);
     try {
-      const cloud = await loadArchiveFromCloud(activeUser.uid);
+      const cloud = await readSharedSnapshot(activeUser.uid);
       if (userRef.current?.uid !== activeUser.uid) return false;
       if (cloud.exists) {
         const local = archiveRef.current;
-        const localToMerge = local;
-        const { merged } = mergeLocalAndCloudArchives(localToMerge, cloud.archive);
-        archiveRef.current = merged;
-        onReplaceArchive(merged);
+        if ((local.exams.length || local.students.length || readBranchExams().length) &&
+            !window.confirm('Cihazdaki LGS ve branş arşivi, son ortak bulut yedeğiyle değiştirilecek. Yerel değişiklikler varsa önce JSON yedeği alın. Devam edilsin mi?')) {
+          setSyncStatus('idle');
+          return false;
+        }
+        updateBranchExams(() => cloud.branches);
+        archiveRef.current = cloud.archive;
+        onReplaceArchive(cloud.archive);
+        pendingExamIdsRef.current.clear();
+        persistPendingExams(activeUser.uid);
         if (restore) {
           onNotify?.({ type: 'info', text: 'Bulut yedeği geri yüklendi.' });
         }
@@ -291,7 +299,7 @@ export function useCloudBackup(
       setSyncStatus(navigator.onLine ? 'error' : 'offline');
       return false;
     }
-  }, [onNotify, onReplaceArchive, persistBackupTimestamp]);
+  }, [onNotify, onReplaceArchive, persistBackupTimestamp, persistPendingExams]);
 
   // Complete any pending mobile/PWA redirect sign-in on startup
   useEffect(() => {
