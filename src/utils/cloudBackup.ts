@@ -510,6 +510,62 @@ function snapshotPayload(data: Record<string, unknown>) {
   const { createdAt, updatedAt, ownerId, ...payload } = data;
   return payload;
 }
+
+export interface SharedBackupVersion {
+  slot: string;
+  revision: string;
+  savedAt: number;
+  teacher: string;
+  examCount: number;
+  studentCount: number;
+  branchCount: number;
+  chunkCount: number;
+}
+const HISTORY_SLOTS = ['0', '1', '2', '3', '4'];
+const HISTORY_CHUNK = 100000;
+const HISTORY_MAX_CHUNKS = 40;
+function cloudRevision(data: Record<string, unknown> | undefined): string | null {
+  if (!data) return null;
+  if (typeof data.revisionId === 'string' && data.revisionId) return data.revisionId;
+  const stamp = data.updatedAt;
+  return stamp instanceof Timestamp ? 'legacy-' + stamp.seconds + '-' + stamp.nanoseconds : null;
+}
+function historyEntry(slot: string, raw: Record<string, unknown>): SharedBackupVersion {
+  const { revision, savedAt, teacher, examCount, studentCount, branchCount, chunkCount } = raw;
+  if (!HISTORY_SLOTS.includes(slot) || typeof revision !== 'string' || typeof teacher !== 'string' ||
+      typeof savedAt !== 'number' || !Number.isFinite(savedAt) ||
+      typeof examCount !== 'number' || typeof studentCount !== 'number' || typeof branchCount !== 'number' ||
+      typeof chunkCount !== 'number' || !Number.isInteger(chunkCount) || chunkCount < 1 || chunkCount > HISTORY_MAX_CHUNKS)
+    throw new Error('Bulut sürüm geçmişi doğrulanamadı.');
+  return { slot, revision, savedAt, teacher, examCount, studentCount, branchCount, chunkCount };
+}
+export async function listSharedBackupVersions(uid: string): Promise<SharedBackupVersion[]> {
+  verify(uid);
+  const snap = await getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, 'versions'));
+  verify(uid);
+  return snap.docs.map(item => historyEntry(item.id, item.data())).sort((a,b) => b.savedAt-a.savedAt);
+}
+export async function readSharedBackupVersion(uid: string, version: SharedBackupVersion): Promise<{ archive: ExamArchiveState; branches: BranchExam[] }> {
+  verify(uid);
+  if (!HISTORY_SLOTS.includes(version.slot)) throw new Error('Geçersiz yedek sürümü.');
+  const ref = doc(sharedDb, 'denemeArchives', SHARED, 'versions', version.slot);
+  const before = await getDocFromServer(ref);
+  if (!before.exists()) throw new Error('Bu yedek artık saklanmıyor.');
+  const meta = historyEntry(version.slot, before.data()!);
+  if (meta.revision !== version.revision) throw new Error('Yedek geçmişi değişti. Listeyi yenileyin.');
+  const chunks = await Promise.all(Array.from({ length: meta.chunkCount }, (_,i) => getDocFromServer(doc(ref, 'chunks', String(i)))));
+  const after = await getDocFromServer(ref);
+  verify(uid);
+  if (after.data()?.revision !== meta.revision || chunks.some(chunk => !chunk.exists() || chunk.data()?.revision !== meta.revision || typeof chunk.data()?.content !== 'string')) {
+    throw new Error('Yedek sürümü değişti veya eksik. Listeyi yenileyin.');
+  }
+  const parsed = JSON.parse(chunks.map(chunk => chunk.data()!.content).join('')) as { archive: ExamArchiveState; branches: BranchExam[] };
+  if (!Array.isArray(parsed.archive?.exams) || !Array.isArray(parsed.archive?.students) ||
+      parsed.archive.exams.length !== meta.examCount || parsed.archive.students.length !== meta.studentCount ||
+      !Array.isArray(parsed.branches) || parsed.branches.length !== meta.branchCount) throw new Error('Yedek sürümü doğrulanamadı.');
+  return { archive: parsed.archive, branches: readBranchBackup(parsed.branches) };
+}
+
 async function readSharedDocuments(uid: string) {
   verify(uid);
   const root = doc(sharedDb, 'denemeArchives', SHARED);
@@ -528,7 +584,7 @@ async function readSharedDocuments(uid: string) {
 }
 
 export async function readSharedSnapshot(uid: string): Promise<{
-  exists: boolean; archive: ExamArchiveState; branches: BranchExam[]; lastBackupAt: Date | null;
+  exists: boolean; archive: ExamArchiveState; branches: BranchExam[]; lastBackupAt: Date | null; revision: string | null;
 }> {
   const { before, groups } = await readSharedDocuments(uid);
   const exams: ExamMeta[] = [];
@@ -552,13 +608,14 @@ export async function readSharedSnapshot(uid: string): Promise<{
   const stamp = before.data()?.lastBackupAt;
   return { exists: before.exists() || exams.length > 0 || students.length > 0 || branches.length > 0,
     archive: { exams: exams.sort((a,b) => a.examOrder-b.examOrder), students }, branches,
-    lastBackupAt: stamp instanceof Timestamp ? stamp.toDate() : null };
+    lastBackupAt: stamp instanceof Timestamp ? stamp.toDate() : null, revision: cloudRevision(before.data()) };
 }
 
 export async function replaceSharedSnapshot(
   uid: string, displayName: string, archive: ExamArchiveState, branchExams: BranchExam[] | undefined,
   onProgress?: (completed: number, total: number) => void,
-): Promise<{ timestamp: Date; branches: BranchExam[] } | null> {
+  expectedRevision?: string | null,
+): Promise<{ timestamp: Date; branches: BranchExam[]; revision: string } | null> {
   verify(uid);
   const exams = archive.exams.filter(exam => !exam.isSample && !exam.id.startsWith('bilge-ornek-'));
   const allIds = new Set(archive.exams.map(exam => exam.id));
@@ -567,6 +624,12 @@ export async function replaceSharedSnapshot(
     throw new Error('Yerel arşivde yinelenen deneme kimliği var. Bulut değiştirilmedi.');
   }
   const { root, before, groups } = await readSharedDocuments(uid);
+  const oldRevision = cloudRevision(before.data());
+  // undefined is reserved for deliberate JSON/history replacement; normal backup must know its baseline.
+  if (expectedRevision !== undefined && expectedRevision !== oldRevision) {
+    throw new Error('Ortak arşiv değişmiş veya bu cihaz güncel sürümü açmamış. Yerel değişiklikleri kaybetmemek için önce JSON Yedek indir, sonra güncel bulutu aç ve değişikliklerini yeniden uygula. Bulut değiştirilmedi.');
+  }
+  const revision = crypto.randomUUID();
   // Older LGS-only JSON files do not declare a branch archive. Keep the current shared branches.
   const branches = branchExams === undefined
     ? readBranchBackup(groups.find(group => group.group === 'branches')!.snapshot.docs.map(item => item.data().exam))
@@ -612,7 +675,36 @@ export async function replaceSharedSnapshot(
     return snapshotFingerprint(snapshotPayload(old.data())) !== snapshotFingerprint(snapshotPayload(value.fields));
   });
   const deletions = [...existing.entries()].filter(([key]) => !desired.has(key));
-  if (changes.length + deletions.length > 499) {
+  // Preserve the previous complete shared snapshot in one of five bounded history slots.
+  const previousArchive: ExamArchiveState = {
+    exams: groups.find(g => g.group === 'exams')!.snapshot.docs.map(d => snapshotPayload(d.data()) as unknown as ExamMeta),
+    students: groups.find(g => g.group === 'students')!.snapshot.docs.map(d => snapshotPayload(d.data()) as unknown as StudentProfile),
+  };
+  const previousBranches = readBranchBackup(groups.find(g => g.group === 'branches')!.snapshot.docs.map(d => d.data().exam));
+  let history: { slot: string; meta: SharedBackupVersion; chunks: string[]; oldCount: number; oldRevision: string | null } | null = null;
+  if (oldRevision && (counts.exams || counts.students || counts.branches) && (changes.length || deletions.length)) {
+    const versions = await listSharedBackupVersions(uid);
+    const slot = HISTORY_SLOTS.find(key => !versions.some(v => v.slot === key)) ?? versions[versions.length - 1].slot;
+    const previous = versions.find(v => v.slot === slot);
+    const json = JSON.stringify({ archive: previousArchive, branches: previousBranches });
+    const chunks: string[] = [];
+    for (let i = 0; i < json.length;) {
+      let end = Math.min(i + HISTORY_CHUNK, json.length);
+      // Never split a UTF-16 surrogate pair across documents.
+      if (end < json.length && /[\\uD800-\\uDBFF]/.test(json[end - 1])) end--;
+      chunks.push(json.slice(i, end));
+      i = end;
+    }
+    if (chunks.length > HISTORY_MAX_CHUNKS) throw new Error('Önceki arşiv sürüm geçmişi boyut sınırını aşıyor. Bulut değiştirilmedi; JSON yedeğinizi saklayın.');
+    const stamp = before.data()?.lastBackupAt;
+    const meta: SharedBackupVersion = { slot, revision: oldRevision,
+      savedAt: stamp instanceof Timestamp ? stamp.toMillis() : 0,
+      teacher: String(before.data()?.displayName ?? 'Öğretmen'),
+      examCount: counts.exams, studentCount: counts.students, branchCount: counts.branches, chunkCount: chunks.length };
+    history = { slot, meta, chunks, oldCount: previous?.chunkCount ?? 0, oldRevision: previous?.revision ?? null };
+  }
+  const historyWrites = history ? 1 + Math.max(history.oldCount, history.chunks.length) : 0;
+  if (changes.length + deletions.length + historyWrites > 499) {
     throw new Error('Tek seferde güvenli kaydedilebilecek değişiklik sınırı aşıldı. Bulut değiştirilmedi; JSON yedeğinizi saklayın.');
   }
   const last = before.data()?.lastBackupAt;
@@ -622,7 +714,9 @@ export async function replaceSharedSnapshot(
     'Bulut: ' + counts.exams + ' LGS, ' + counts.students + ' öğrenci, ' + counts.branches + ' branş denemesi.',
     'Cihaz: ' + exams.length + ' LGS, ' + students.length + ' öğrenci, ' + branches.length + ' branş denemesi.',
     'Buluttan kaldırılacak belgeler: ' + removed.exams + ' LGS, ' + removed.students + ' öğrenci, ' + removed.branches + ' branş.',
-    'Son bulut kaydı: ' + lastText,
+    'Son bulut kaydı: ' + lastText + ' — ' + String(before.data()?.displayName ?? 'Öğretmen'),
+    ...(deletions.length ? ['Kaldırılacak denemeler: ' + deletions.filter(([key]) => !key.startsWith('students/')).map(([key, item]) => String(item.data().name ?? item.data().exam?.name ?? key)).join(', ')] : []),
+    ...(history ? ['Önceki ortak sürüm geçmişte saklanacak.'] : []),
     ...(branchExams === undefined ? ['JSON dosyasında branş bölümü yok. Mevcut ortak branş kayıtları korunacak.'] : []),
     'Cihazdaki güncel sonuçlar ve düzenlemeler bulutun yerini alacak. Diğer öğretmenler de bu sürümü görecek. Yerelde bulunmayan sonuçlar kaldırılacak. Devam edilsin mi?'
   ].join('\n\n');
@@ -636,6 +730,9 @@ export async function replaceSharedSnapshot(
         !snapshotRevisionEqual(before.data()?.updatedAt, latest.data()?.updatedAt)) {
       throw new Error('Ortak arşiv başka bir cihazda güncellendi. Önce güncel arşivi geri yükleyip kontrol edin.');
     }
+    const historyRef = history ? doc(sharedDb, 'denemeArchives', SHARED, 'versions', history.slot) : null;
+    const historyBefore = historyRef ? await tx.get(historyRef) : null;
+    if (history && (historyBefore?.data()?.revision ?? null) !== history.oldRevision) throw new Error('Yedek geçmişi başka bir cihazda değişti. Bulut değiştirilmedi.');
     const updates = await Promise.all(changes.map(async ([key, value]) => {
       const ref = doc(sharedDb, 'denemeArchives', SHARED, value.group, value.id);
       return { key, value, ref, current: await tx.get(ref) };
@@ -652,11 +749,18 @@ export async function replaceSharedSnapshot(
       tx.set(ref, { ...value.fields, createdAt: current.exists() ? current.data()!.createdAt : serverTimestamp(), updatedAt: serverTimestamp() });
     }
     for (const { ref } of deletes) tx.delete(ref);
-    tx.set(root, { ownerId: SHARED, displayName: clampString(displayName, MAX_DISPLAY_NAME_LEN, 'Öğretmen'),
+    if (history && historyRef) {
+      tx.set(historyRef, { ...history.meta });
+      for (let i = 0; i < history.chunks.length; i++) {
+        tx.set(doc(historyRef, 'chunks', String(i)), { revision: history.meta.revision, content: history.chunks[i] });
+      }
+      for (let i = history.chunks.length; i < history.oldCount; i++) tx.delete(doc(historyRef, 'chunks', String(i)));
+    }
+    tx.set(root, { revisionId: revision, ownerId: SHARED, displayName: clampString(displayName, MAX_DISPLAY_NAME_LEN, 'Öğretmen'),
       examCount: exams.length, studentCount: students.length,
       createdAt: latest.exists() ? latest.data()!.createdAt : serverTimestamp(),
       lastBackupAt: serverTimestamp(), updatedAt: serverTimestamp() });
   });
   onProgress?.(changes.length + deletions.length + 1, changes.length + deletions.length + 1);
-  return { timestamp: new Date(), branches };
+  return { timestamp: new Date(), branches, revision };
 }
