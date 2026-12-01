@@ -130,8 +130,8 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">Otomatik yedekleme</span>
-              <span className="font-semibold text-emerald-700">Yeni deneme eklenince</span>
+              <span className="text-slate-500">Yedekleme modu</span>
+              <span className="font-semibold text-emerald-700">Manuel</span>
             </div>
           </div>
 
