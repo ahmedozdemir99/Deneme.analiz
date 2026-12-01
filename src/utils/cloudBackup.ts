@@ -448,92 +448,25 @@ export async function appendExamsToCloud(
  * Smart non-destructive merge when signing in on a device that already has local exams.
  * Prevents overwriting newly uploaded local exams with older cloud state, and vice versa.
  */
-export function mergeLocalAndCloudArchives(
-  local: ExamArchiveState,
-  cloud: ExamArchiveState
-): { merged: ExamArchiveState; localHadUniqueData: boolean } {
-  if (cloud.exams.length === 0 && cloud.students.length === 0) {
-    const { state: cleanedLocal } = deduplicateArchiveState(local);
-    return {
-      merged: cleanedLocal,
-      localHadUniqueData: cleanedLocal.exams.length > 0 || cleanedLocal.students.length > 0,
-    };
+function mergePreservingRecords(preferred: ExamArchiveState, fallback: ExamArchiveState): ExamArchiveState {
+  const norm = (value: string) => value.toLocaleLowerCase('tr-TR').normalize('NFC').trim().replace(/\s+/g, ' ');
+  const exams = new Map(fallback.exams.map(e => [e.id, e]));
+  const students = new Map(fallback.students.map(st => [st.id, st]));
+  for (const exam of preferred.exams) {
+    const old = exams.get(exam.id);
+    if (old && (norm(old.name) !== norm(exam.name) || old.examDate !== exam.examDate)) throw new Error('Deneme kimliği çakışıyor. Arşiv korunmuştur.');
+    if (!old) exams.set(exam.id, exam);
   }
-
-  // If local only contains the bundled sample or is empty, prefer cloud directly
-  const localHasOnlySample =
-    local.exams.length === 0 || (local.exams.length === 1 && local.exams[0].isSample);
-  if (localHasOnlySample) {
-    const { state: cleanedCloud } = deduplicateArchiveState(cloud);
-    return { merged: cleanedCloud, localHadUniqueData: false };
+  for (const student of preferred.students) {
+    const old = students.get(student.id);
+    if (old && (old.numara !== student.numara || norm(old.name) !== norm(student.name))) throw new Error('Öğrenci kimliği çakışıyor. Arşiv korunmuştur.');
+    const records = new Map((old?.exams ?? []).map(r => [r.examId, r]));
+    for (const record of student.exams) if (!records.has(record.examId)) records.set(record.examId, record);
+    students.set(student.id, { ...(old ?? student), exams: [...records.values()] });
   }
-
-  const examById = new Map<string, ExamMeta>();
-  const examSignatureSet = new Set<string>();
-
-  for (const ex of cloud.exams) {
-    examById.set(ex.id, ex);
-    examSignatureSet.add(`${ex.name.toLowerCase().trim()}__${ex.examDate}`);
-  }
-
-  let localHadUniqueData = false;
-  const uniqueLocalExamIds = new Set<string>();
-  let maxOrder = cloud.exams.reduce((m, e) => Math.max(m, e.examOrder), 0);
-
-  for (const ex of local.exams) {
-    const sig = `${ex.name.toLowerCase().trim()}__${ex.examDate}`;
-    if (!examById.has(ex.id) && !examSignatureSet.has(sig)) {
-      maxOrder += 1;
-      examById.set(ex.id, { ...ex, examOrder: maxOrder });
-      examSignatureSet.add(sig);
-      uniqueLocalExamIds.add(ex.id);
-      localHadUniqueData = true;
-    }
-  }
-
-  if (!localHadUniqueData) {
-    return { merged: cloud, localHadUniqueData: false };
-  }
-
-  const studentById = new Map<string, StudentProfile>();
-  for (const st of cloud.students) {
-    studentById.set(st.id, { ...st, exams: [...st.exams] });
-  }
-
-  for (const st of local.students) {
-    const uniqueRecords = st.exams.filter((r) => uniqueLocalExamIds.has(r.examId));
-    if (uniqueRecords.length === 0) continue;
-
-    const existing = studentById.get(st.id);
-    if (existing) {
-      const existingExamIds = new Set(existing.exams.map((r) => r.examId));
-      for (const rec of uniqueRecords) {
-        if (!existingExamIds.has(rec.examId)) {
-          const meta = examById.get(rec.examId);
-          existing.exams.push({
-            ...rec,
-            examOrder: meta ? meta.examOrder : rec.examOrder,
-          });
-        }
-      }
-    } else {
-      studentById.set(st.id, {
-        ...st,
-        exams: uniqueRecords.map((rec) => {
-          const meta = examById.get(rec.examId);
-          return { ...rec, examOrder: meta ? meta.examOrder : rec.examOrder };
-        }),
-      });
-    }
-  }
-
-  const { state: dedupedMerged } = deduplicateArchiveState({
-    exams: Array.from(examById.values()).sort((a, b) => a.examOrder - b.examOrder),
-    students: Array.from(studentById.values()),
-  });
-
-  return {
-    merged: dedupedMerged,
-    localHadUniqueData: true,
-  };
+  return { exams: [...exams.values()].sort((a,b) => a.examOrder-b.examOrder), students: [...students.values()] };
+}
+export function mergeLocalAndCloudArchives(local: ExamArchiveState, cloud: ExamArchiveState): { merged: ExamArchiveState; localHadUniqueData: boolean } {
+  const merged = mergePreservingRecords(local, cloud);
+  return { merged, localHadUniqueData: merged.exams.length > cloud.exams.length || merged.students.length > cloud.students.length || merged.students.some(st => st.exams.length > (cloud.students.find(c => c.id === st.id)?.exams.length ?? 0)) };
 }
