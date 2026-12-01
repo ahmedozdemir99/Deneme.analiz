@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, FileUp } from 'lucide-react';
 import { SUBJECT_LIST, SUBJECT_MAP, type SubjectKey } from '../types/exam';
 import { downloadBranchTemplate, parseBranchExcel } from '../utils/branchAnalysis';
@@ -15,6 +15,11 @@ const panel = 'min-w-0 [overflow-wrap:anywhere] rounded-xl border border-slate-2
 
 export function BranchAnalysisView() {
   const [exams, setExams] = useState(readBranchExams);
+  useEffect(() => {
+    const refresh = () => setExams(readBranchExams());
+    window.addEventListener('deneme-branch-archive-changed', refresh);
+    return () => window.removeEventListener('deneme-branch-archive-changed', refresh);
+  }, []);
   const [examId, setExamId] = useState(() => exams[0]?.id ?? '');
   const [filter, setFilter] = useState<SubjectKey | 'all'>('all');
   const [subject, setSubject] = useState<SubjectKey>('matematik');
