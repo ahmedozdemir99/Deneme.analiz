@@ -269,10 +269,7 @@ export function useCloudBackup(
       if (userRef.current?.uid !== activeUser.uid) return false;
       if (cloud.exists && (cloud.archive.exams.length > 0 || cloud.archive.students.length > 0)) {
         const local = archiveRef.current;
-        const pending = pendingExamIdsRef.current;
-        const localToMerge = restore
-          ? { ...local, exams: local.exams.filter((exam) => pending.has(exam.id)) }
-          : local;
+        const localToMerge = local;
         const { merged } = mergeLocalAndCloudArchives(localToMerge, cloud.archive);
         archiveRef.current = merged;
         onReplaceArchive(merged);
