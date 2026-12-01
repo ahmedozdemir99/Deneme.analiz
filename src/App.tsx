@@ -1,5 +1,5 @@
 import { BranchAnalysisView } from './components/BranchAnalysisView';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   FileUp,
   ScanLine,
@@ -120,13 +120,7 @@ export default function App() {
     }
   }, []);
 
-  // On first launch with empty archive, automatically import the user's attached PDF
-  useEffect(() => {
-    const existing = loadArchiveState();
-    if (!existing || (existing.exams.length === 0 && existing.students.length === 0)) {
-      void loadBundledSamplePdf();
-    }
-  }, [loadBundledSamplePdf]);
+  // Empty archives stay empty. Sample PDF import is an explicit user action.
 
   const nextExamOrder = useMemo(() => {
     if (archive.exams.length === 0) return 1;
