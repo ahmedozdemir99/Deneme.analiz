@@ -1,3 +1,4 @@
+import { branchStudentId } from '../utils/branchHistory';
 import { useEffect, useMemo, useState } from 'react';
 import { Download, FileUp } from 'lucide-react';
 import { SUBJECT_LIST, SUBJECT_MAP, type SubjectKey } from '../types/exam';
@@ -151,7 +152,13 @@ export function BranchAnalysisView() {
           const remaining = next.find((item) => item.id === exam.id);
           if (!remaining?.results.some((row) => row.classroom === classroom)) setClassroom('');
         }} />
-        <BranchReport key={exam.id} allRows={exam.results} rows={results} />
+        <BranchReport key={exam.id} allRows={exam.results} rows={results} exam={exam} exams={exams} onSaveOutcomes={(updated) => {
+          const byId = new Map(updated.map(row => [branchStudentId(row), row]));
+          setExams(updateBranchExams(current => current.map(item => item.id === exam.id ? {...item, results: item.results.map(row => {
+            const incoming = byId.get(branchStudentId(row));
+            return !row.outcomes?.length && incoming?.outcomes?.length ? {...row, outcomes: incoming.outcomes} : row;
+          })} : item)));
+        }} />
       </section>}
     </div>
   );
