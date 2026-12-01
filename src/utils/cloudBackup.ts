@@ -556,9 +556,9 @@ export async function readSharedSnapshot(uid: string): Promise<{
 }
 
 export async function replaceSharedSnapshot(
-  uid: string, displayName: string, archive: ExamArchiveState, branchExams: BranchExam[],
+  uid: string, displayName: string, archive: ExamArchiveState, branchExams: BranchExam[] | undefined,
   onProgress?: (completed: number, total: number) => void,
-): Promise<Date | null> {
+): Promise<{ timestamp: Date; branches: BranchExam[] } | null> {
   verify(uid);
   const exams = archive.exams.filter(exam => !exam.isSample && !exam.id.startsWith('bilge-ornek-'));
   const allIds = new Set(archive.exams.map(exam => exam.id));
@@ -566,7 +566,11 @@ export async function replaceSharedSnapshot(
   if (allIds.size !== archive.exams.length || new Set(examIds.values()).size !== exams.length) {
     throw new Error('Yerel arşivde yinelenen deneme kimliği var. Bulut değiştirilmedi.');
   }
-  const branches = readBranchBackup(branchExams);
+  const { root, before, groups } = await readSharedDocuments(uid);
+  // Older LGS-only JSON files do not declare a branch archive. Keep the current shared branches.
+  const branches = branchExams === undefined
+    ? readBranchBackup(groups.find(group => group.group === 'branches')!.snapshot.docs.map(item => item.data().exam))
+    : readBranchBackup(branchExams);
   if (!exams.length && !branches.length) throw new Error('Boş arşiv buluta yazılmaz. Yanlışlıkla tüm okul arşivinin silinmesi engellendi.');
   const students = archive.students.flatMap(student => {
     if (student.exams.some(record => !allIds.has(record.examId))) {
@@ -589,7 +593,6 @@ export async function replaceSharedSnapshot(
   for (const exam of exams) add('exams', examIds.get(exam.id)!, { ...exam });
   for (const student of students) add('students', student.id, { ...student });
   for (const exam of branches) add('branches', sanitizeFirestoreId(exam.id, 'branch'), { exam });
-  const { root, before, groups } = await readSharedDocuments(uid);
   type CurrentDoc = (typeof groups)[number]['snapshot']['docs'][number];
   const existing = new Map<string, CurrentDoc>();
   const counts = { exams: 0, students: 0, branches: 0 };
@@ -620,6 +623,7 @@ export async function replaceSharedSnapshot(
     'Cihaz: ' + exams.length + ' LGS, ' + students.length + ' öğrenci, ' + branches.length + ' branş denemesi.',
     'Buluttan kaldırılacak belgeler: ' + removed.exams + ' LGS, ' + removed.students + ' öğrenci, ' + removed.branches + ' branş.',
     'Son bulut kaydı: ' + lastText,
+    ...(branchExams === undefined ? ['JSON dosyasında branş bölümü yok. Mevcut ortak branş kayıtları korunacak.'] : []),
     'Cihazdaki güncel sonuçlar ve düzenlemeler bulutun yerini alacak. Diğer öğretmenler de bu sürümü görecek. Yerelde bulunmayan sonuçlar kaldırılacak. Devam edilsin mi?'
   ].join('\n\n');
   if (!window.confirm(message)) return null;
@@ -654,5 +658,5 @@ export async function replaceSharedSnapshot(
       lastBackupAt: serverTimestamp(), updatedAt: serverTimestamp() });
   });
   onProgress?.(changes.length + deletions.length + 1, changes.length + deletions.length + 1);
-  return new Date();
+  return { timestamp: new Date(), branches };
 }
