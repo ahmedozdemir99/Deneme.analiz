@@ -303,12 +303,18 @@ function verify(uid: string) {
 export async function loadArchiveFromCloud(uid: string): Promise<CloudLoadResult> {
   verify(uid);
   const shared = await readArchive(SHARED, sharedDb, 'denemeArchives');
-  const personal = await readArchive(uid, db, 'users');
+  // Once the common archive exists, historical personal backups must not be re-imported.
+  // They remain intact in the legacy database for separate recovery if needed.
+  const personal = shared.exists ? null : await readArchive(uid, db, 'users');
   const branches = await getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, 'branches'));
   verify(uid);
   const incoming = readBranchBackup(branches.docs.map(d => d.data().exam));
   updateBranchExams(current => mergeBranchBackup(current, incoming).exams);
-  return { exists: shared.exists || personal.exists || incoming.length > 0, archive: mergeLocalAndCloudArchives(personal.archive, shared.archive).merged, lastBackupAt: shared.lastBackupAt ?? personal.lastBackupAt };
+  return {
+    exists: shared.exists || !!personal?.exists || incoming.length > 0,
+    archive: shared.exists ? shared.archive : (personal?.archive ?? { exams: [], students: [] }),
+    lastBackupAt: shared.lastBackupAt ?? personal?.lastBackupAt ?? null,
+  };
 }
 export async function backupFullArchiveToCloud(uid: string, displayName: string, archive: ExamArchiveState): Promise<Date> {
   verify(uid);
