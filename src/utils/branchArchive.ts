@@ -117,7 +117,15 @@ export function mergeBranchBackup(current: BranchExam[], incoming: BranchExam[])
     const results = new Map((existing?.results ?? []).map((row) => [branchStudentId(row), row]));
     for (const row of exam.results) {
       const id = branchStudentId(row);
-      if (results.has(id)) continue;
+      const previous = results.get(id);
+      if (previous) {
+        // Enrich only previously missing evidence; never replace saved scores.
+        if (!previous.outcomes?.length && row.outcomes?.length) {
+          const merged = mergeBranchResult(previous, row);
+          results.set(id, { ...previous, outcomes: merged.outcomes });
+        }
+        continue;
+      }
       results.set(id, row);
       addedResults++;
     }
