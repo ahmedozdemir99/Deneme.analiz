@@ -1,3 +1,4 @@
+import type { BranchExam } from './utils/branchHistory';
 import { BranchAnalysisView } from './components/BranchAnalysisView';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
@@ -17,7 +18,6 @@ import { buildAnalysisState } from './utils/analytics';
 import { parseExamPdf } from './utils/pdfParser';
 import {
   addManualExamToStudent,
-  deduplicateArchiveState,
   deleteExamFromState,
   EMPTY_ARCHIVE_STATE,
   loadArchiveState,
@@ -193,16 +193,17 @@ export default function App() {
   );
 
   const handleImportJson = useCallback(
-    (imported: ExamArchiveState) => {
-      const { state: cleaned } = deduplicateArchiveState(imported);
-      persistAndSet(cleaned);
-      setSelectedStudentId(null);
-      setBannerMessage({
-        type: 'info',
-        text: `Yedek başarıyla yüklendi (${cleaned.exams.length} deneme, ${cleaned.students.length} öğrenci).`,
-      });
+    async (imported: ExamArchiveState, branches?: BranchExam[]) => {
+      if (!cloud.user?.emailVerified) {
+        setBannerMessage({ type: 'error', text: 'JSON dosyasını ortak buluta yüklemek için önce Google hesabınızla giriş yapın. Arşiv değiştirilmedi.' });
+        return;
+      }
+      if (await cloud.backupNow({ archive: imported, branches })) {
+        setSelectedStudentId(null);
+        setBannerMessage({ type: 'info', text: `JSON yedeği cihazda ve ortak bulutta güncellendi (${imported.exams.length} deneme, ${imported.students.length} öğrenci).` });
+      }
     },
-    [persistAndSet]
+    [cloud.user, cloud.backupNow]
   );
 
   const handleSelectStudent = (studentId: string) => {
