@@ -1,3 +1,4 @@
+import { readBranchExams, readBranchBackup, mergeBranchBackup, updateBranchExams } from './branchArchive';
 import {
   collection,
   doc,
@@ -8,9 +9,9 @@ import {
   runTransaction,
   Timestamp,
   where,
-  writeBatch,
+  type Firestore,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, sharedDb, auth, handleFirestoreError, OperationType } from '../firebase';
 import {
   ExamArchiveState,
   ExamMeta,
@@ -192,16 +193,16 @@ export interface CloudLoadResult {
   lastBackupAt: Date | null;
 }
 
-export async function loadArchiveFromCloud(uid: string): Promise<CloudLoadResult> {
+async function readArchive(uid: string, db: Firestore, root: string): Promise<CloudLoadResult> {
   const safeUid = sanitizeFirestoreId(uid, 'u');
-  const rootPath = `users/${safeUid}`;
-  const examsPath = `users/${safeUid}/exams`;
-  const studentsPath = `users/${safeUid}/students`;
+  const rootPath = `${root}/${safeUid}`;
+  const examsPath = `${root}/${safeUid}/exams`;
+  const studentsPath = `${root}/${safeUid}/students`;
 
   let lastBackupAt: Date | null = null;
 
   try {
-    const rootSnap = await getDocFromServer(doc(db, 'users', safeUid));
+    const rootSnap = await getDocFromServer(doc(db, root, safeUid));
     if (!rootSnap.exists()) {
       return {
         exists: false,
@@ -223,7 +224,7 @@ export async function loadArchiveFromCloud(uid: string): Promise<CloudLoadResult
 
   try {
     const examsQuery = query(
-      collection(db, 'users', safeUid, 'exams'),
+      collection(db, root, safeUid, 'exams'),
       where('ownerId', '==', safeUid)
     );
     const examsSnap = await getDocsFromServer(examsQuery);
@@ -259,7 +260,7 @@ export async function loadArchiveFromCloud(uid: string): Promise<CloudLoadResult
 
   try {
     const studentsQuery = query(
-      collection(db, 'users', safeUid, 'students'),
+      collection(db, root, safeUid, 'students'),
       where('ownerId', '==', safeUid)
     );
     const studentsSnap = await getDocsFromServer(studentsQuery);
@@ -295,95 +296,38 @@ export async function loadArchiveFromCloud(uid: string): Promise<CloudLoadResult
  * Explicit full snapshot backup. No automatic callers.
  * Upserts current exams/students without deleting existing cloud entries.
  */
-export async function backupFullArchiveToCloud(
-  uid: string,
-  displayName: string,
-  archive: ExamArchiveState
-): Promise<Date> {
-  const safeUid = sanitizeFirestoreId(uid, 'u');
-  if (safeUid !== uid) throw new Error('Geçersiz kullanıcı kimliği.');
-  const rootRef = doc(db, 'users', safeUid);
-  const exams = archive.exams.filter(exam => !exam.isSample);
-  const examIds = new Map(exams.map(exam => [exam.id, sanitizeFirestoreId(exam.id, 'exam')]));
-  const students = archive.students.map(student => ({
-    ...student,
-    exams: student.exams.filter(exam => examIds.has(exam.examId)),
-  })).filter(student => student.exams.length > 0);
-  if (exams.length === 0) {
-    throw new Error('Boş arşiv buluttaki yedeği silemez. Önce gerçek bir deneme yükleyin.');
-  }
-  if (exams.length > 500 || students.length > 5000) {
-    throw new Error('Bulut arşiv sınırı aşıldı.');
-  }
-  if (students.some(student => student.exams.length > MAX_EXAMS_PER_STUDENT)) {
-    throw new Error('Bir öğrenci en fazla 100 deneme içerebilir.');
-  }
-  const examKeys = exams.map(exam => examIds.get(exam.id)!);
-  const studentKeys = students.map(student => sanitizeFirestoreId(student.id, 'stu'));
-  if (new Set(examKeys).size !== examKeys.length ||
-      new Set(studentKeys).size !== studentKeys.length) {
-    throw new Error('Bulut belge kimlikleri çakışıyor. Yedekleme iptal edildi.');
-  }
-  const safeDisplayName = clampString(displayName, MAX_DISPLAY_NAME_LEN, 'Öğretmen');
-  try {
-    await runTransaction(db, async transaction => {
-      const root = await transaction.get(rootRef);
-      if (!root.exists()) {
-        transaction.set(rootRef, {
-          ownerId: safeUid, displayName: safeDisplayName,
-          examCount: 0, studentCount: 0,
-          lastBackupAt: serverTimestamp(), createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+const SHARED = 'bilge_ortak_arsiv';
+function verify(uid: string) {
+  if (auth.currentUser?.uid !== uid || !auth.currentUser.emailVerified) throw new Error('Doğrulanmış oturum gerekli.');
+}
+export async function loadArchiveFromCloud(uid: string): Promise<CloudLoadResult> {
+  verify(uid);
+  const shared = await readArchive(SHARED, sharedDb, 'denemeArchives');
+  const personal = await readArchive(uid, db, 'users');
+  const branches = await getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, 'branches'));
+  verify(uid);
+  const incoming = readBranchBackup(branches.docs.map(d => d.data().exam));
+  updateBranchExams(current => mergeBranchBackup(current, incoming).exams);
+  return { exists: shared.exists || personal.exists || incoming.length > 0, archive: mergeLocalAndCloudArchives(personal.archive, shared.archive).merged, lastBackupAt: shared.lastBackupAt ?? personal.lastBackupAt };
+}
+export async function backupFullArchiveToCloud(uid: string, displayName: string, archive: ExamArchiveState): Promise<Date> {
+  verify(uid);
+  const branches = readBranchExams();
+  if (!archive.exams.some(e => !e.isSample) && !branches.length) throw new Error('Yedeklenecek deneme yok.');
+  await appendExamsToCloud(uid, displayName, archive, new Set(archive.exams.map(e => e.id)));
+  for (const exam of branches) {
+    verify(uid);
+    const ref = doc(sharedDb, 'denemeArchives', SHARED, 'branches', sanitizeFirestoreId(exam.id, 'branch'));
+    await runTransaction(sharedDb, async tx => {
+      const old = await tx.get(ref);
+      const previous = old.exists() ? readBranchBackup([old.data().exam]) : [];
+      const merged = mergeBranchBackup(previous, [exam]).exams[0];
+      const data = { id: ref.id, ownerId: SHARED, exam: JSON.parse(JSON.stringify(merged)), updatedAt: serverTimestamp() };
+      if (old.exists()) tx.update(ref, data);
+      else tx.set(ref, {...data, createdAt: serverTimestamp()});
     });
-    const [existingExams, existingStudents] = await Promise.all([
-      getDocsFromServer(query(collection(db, 'users', safeUid, 'exams'), where('ownerId', '==', safeUid))),
-      getDocsFromServer(query(collection(db, 'users', safeUid, 'students'), where('ownerId', '==', safeUid))),
-    ]);
-    const oldExams = new Map(existingExams.docs.map(d => [d.id, d]));
-    const oldStudents = new Map(existingStudents.docs.map(d => [d.id, d]));
-    const operations: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
-    for (const exam of exams) {
-      const id = examIds.get(exam.id)!;
-      const ref = doc(db, 'users', safeUid, 'exams', id);
-      const old = oldExams.get(id);
-      const fields = { ...buildSanitizedExamFields(exam), id, ownerId: safeUid,
-        createdAt: old?.data().createdAt ?? serverTimestamp(),
-        updatedAt: serverTimestamp() };
-      operations.push(batch => batch.set(ref, fields));
-    }
-    for (let i = 0; i < students.length; i++) {
-      const student = students[i];
-      const id = studentKeys[i];
-      const ref = doc(db, 'users', safeUid, 'students', id);
-      const old = oldStudents.get(id);
-      const fields = { ...buildSanitizedStudentFields(student, examIds),
-        id, ownerId: safeUid,
-        createdAt: old?.data().createdAt ?? serverTimestamp(),
-        updatedAt: serverTimestamp() };
-      operations.push(batch => batch.set(ref, fields));
-    }
-    // Write current records first. An interrupted backup never deletes old data.
-    for (let i = 0; i < operations.length; i += 200) {
-      const batch = writeBatch(db);
-      operations.slice(i, i + 200).forEach(op => op(batch));
-      await batch.commit();
-    }
-    await runTransaction(db, async transaction => {
-      const root = await transaction.get(rootRef);
-      if (!root.exists()) throw new Error('Bulut arşiv kökü bulunamadı.');
-      transaction.update(rootRef, {
-        displayName: safeDisplayName, examCount: exams.length,
-        studentCount: students.length,
-        lastBackupAt: serverTimestamp(), updatedAt: serverTimestamp(),
-      });
-    });
-    return new Date();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, rootRef.path);
-    throw error;
   }
+  return new Date();
 }
 
 /** Append newly added exams and results while preserving every existing cloud record. */
@@ -393,8 +337,10 @@ export async function appendExamsToCloud(
   archive: ExamArchiveState,
   examIds: ReadonlySet<string>
 ): Promise<Date | null> {
-  const safeUid = sanitizeFirestoreId(uid, 'u');
-  const rootRef = doc(db, 'users', safeUid);
+  verify(uid);
+  const safeUid = SHARED;
+  const db = sharedDb;
+  const rootRef = doc(db, 'denemeArchives', safeUid);
   const exams = archive.exams.filter((exam) => examIds.has(exam.id) && !exam.isSample);
   if (exams.length === 0) return null;
 
@@ -440,7 +386,7 @@ export async function appendExamsToCloud(
       const wrote = await runTransaction(db, async (transaction) => {
         const root = await transaction.get(rootRef);
         const documents = await Promise.all(chunk.map(async (addition) => {
-          const ref = doc(db, 'users', safeUid, addition.collection, addition.id);
+          const ref = doc(db, 'denemeArchives', safeUid, addition.collection, addition.id);
           return { ...addition, ref, snapshot: await transaction.get(ref) };
         }));
         let examCount = Number(root.get('examCount') ?? 0);
@@ -458,6 +404,8 @@ export async function appendExamsToCloud(
           if (stored.length + newRecords.length > MAX_EXAMS_PER_STUDENT) {
             throw new Error('Bir öğrenci için bulut yedeği 100 deneme sınırına ulaştı.');
           }
+          if (snapshot.exists() && collection === 'students' && (snapshot.data()?.numara !== (fields as Record<string, unknown>).numara || snapshot.data()?.name !== (fields as Record<string, unknown>).name)) throw new Error('Öğrenci kimliği çakışıyor; kayıt korunmuştur.');
+          if (snapshot.exists() && collection === 'exams' && (snapshot.data()?.name !== fields.name || snapshot.data()?.examDate !== (fields as Record<string, unknown>).examDate)) throw new Error('Deneme kimliği çakışıyor; kayıt korunmuştur.');
           if (!snapshot.exists()) {
             transaction.set(ref, {
               ...fields,
