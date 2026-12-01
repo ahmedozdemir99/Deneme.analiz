@@ -211,7 +211,7 @@ export function useCloudBackup(
   const backupNow = useCallback(async (): Promise<boolean> => {
     const activeUser = userRef.current;
     if (!activeUser) return false;
-    if (syncInFlightRef.current) return syncInFlightRef.current;
+    if (syncInFlightRef.current || hydrationRef.current) return false;
     if (!navigator.onLine) {
       setSyncStatus('offline');
       return false;
@@ -223,21 +223,22 @@ export function useCloudBackup(
       setErrorMessage(null);
       setErrorCode(null);
       try {
+        const source = archiveRef.current;
         const timestamp = await backupFullArchiveToCloud(
           activeUser.uid,
           activeUser.displayName || activeUser.email || 'Öğretmen',
-          archiveRef.current
+          source
         );
         if (userRef.current?.uid !== activeUser.uid) return false;
-        pendingExamIdsRef.current.clear();
+        if (archiveRef.current === source) pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         persistBackupTimestamp(timestamp);
-        setSyncStatus('synced');
+        setSyncStatus(pendingExamIdsRef.current.size ? 'pending' : 'synced');
         return true;
       } catch (error) {
         if (userRef.current?.uid !== activeUser.uid) return false;
         const friendly = parseFriendlyError(error);
-        setErrorMessage(friendly.message);
+        setErrorMessage(friendly.message + ' Bazı kayıtlar gönderilmiş olabilir. Yerel arşivi koruyup manuel yedeklemeyi tekrar deneyin.');
         setErrorCode(friendly.code);
         setSyncStatus('error');
         return false;
@@ -267,7 +268,7 @@ export function useCloudBackup(
     try {
       const cloud = await loadArchiveFromCloud(activeUser.uid);
       if (userRef.current?.uid !== activeUser.uid) return false;
-      if (cloud.exists && (cloud.archive.exams.length > 0 || cloud.archive.students.length > 0)) {
+      if (cloud.exists) {
         const local = archiveRef.current;
         const localToMerge = local;
         const { merged } = mergeLocalAndCloudArchives(localToMerge, cloud.archive);
@@ -419,7 +420,7 @@ export function useCloudBackup(
   }, [isInIframe, onNotify]);
 
   const signOutFromCloud = useCallback(async () => {
-    if (!userRef.current || syncInFlightRef.current) return;
+    if (!userRef.current || syncInFlightRef.current || hydrationRef.current) return;
     try {
       await signOut(auth);
       onNotify?.({ type: 'info', text: 'Oturum kapatıldı. Yerel verileriniz cihazınızda korunuyor.' });
@@ -431,8 +432,10 @@ export function useCloudBackup(
 
   const restoreFromCloud = useCallback(async (): Promise<boolean> => {
     const activeUser = userRef.current;
-    if (!activeUser || syncInFlightRef.current) return false;
-    return readCloudArchive(activeUser, true);
+    if (!activeUser || syncInFlightRef.current || hydrationRef.current) return false;
+    const task = readCloudArchive(activeUser, true);
+    hydrationRef.current = task;
+    try { return await task; } finally { hydrationRef.current = null; }
   }, [readCloudArchive]);
 
   return {
