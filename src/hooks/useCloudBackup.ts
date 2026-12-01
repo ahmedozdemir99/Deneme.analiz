@@ -16,6 +16,16 @@ import {
   readSharedSnapshot,
 } from '../utils/cloudBackup';
 
+
+// Keep the baseline per open tab and persist it for reloads. Do not adopt another
+// tab's newer revision merely by reading localStorage during a save.
+function readBaseline(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writeBaseline(key: string, revision: string | null) {
+  try { if (revision === null) localStorage.removeItem(key); else localStorage.setItem(key, revision); } catch { /* next reload must restore */ }
+}
+
 const PENDING_EXAMS_KEY = 'lgs_pending_cloud_exams_v2';
 const LAST_CLOUD_BACKUP_AT_KEY = 'lgs_last_cloud_backup_at_v1';
 
@@ -65,6 +75,7 @@ function parseFriendlyError(error: unknown): { code: string | null; message: str
   const code = extractErrorCode(error);
   const raw = error instanceof Error ? error.message : String(error);
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (raw.startsWith('Ortak arşiv değişmiş')) return { code: 'stale-archive', message: raw };
 
   try {
     const parsed = JSON.parse(raw) as { error?: string };
@@ -181,6 +192,7 @@ export function useCloudBackup(
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
   const currentHostname = typeof window !== 'undefined' ? window.location.hostname : '';
 
+  const baseline = useRef<{ key: string; revision: string | null } | null>(null);
   const archiveRef = useRef<ExamArchiveState>(archive);
   const userRef = useRef<User | null>(user);
   const hydratedUidRef = useRef<string | null>(null);
@@ -229,7 +241,9 @@ export function useCloudBackup(
           activeUser.uid,
           activeUser.displayName || activeUser.email || 'Öğretmen',
           source,
-          imported ? imported.branches : readBranchExams()
+          imported ? imported.branches : readBranchExams(),
+          undefined,
+          imported ? undefined : (baseline.current?.revision ?? null)
         );
         if (userRef.current?.uid !== activeUser.uid) return false;
         if (!saved) { setSyncStatus('idle'); return false; }
@@ -240,6 +254,10 @@ export function useCloudBackup(
         }
         if (archiveRef.current === source) pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
+        if (baseline.current) {
+          baseline.current.revision = saved.revision;
+          writeBaseline(baseline.current.key, saved.revision);
+        }
         persistBackupTimestamp(saved.timestamp);
         setSyncStatus(pendingExamIdsRef.current.size ? 'pending' : 'synced');
         return true;
@@ -286,6 +304,10 @@ export function useCloudBackup(
         updateBranchExams(() => cloud.branches);
         archiveRef.current = cloud.archive;
         onReplaceArchive(cloud.archive);
+        if (baseline.current) {
+          baseline.current.revision = cloud.revision;
+          writeBaseline(baseline.current.key, cloud.revision);
+        }
         pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         if (restore) {
@@ -341,11 +363,14 @@ export function useCloudBackup(
       pendingExamIdsRef.current = new Set();
       setHasPendingChanges(false);
       if (!nextUser) {
+        baseline.current = null;
         hydrationRef.current = null;
         setSyncStatus('idle');
         return;
       }
 
+      const key = 'deneme-shared-revision:v1:' + nextUser.uid;
+      baseline.current = { key, revision: readBaseline(key) };
       try {
         const ids: unknown = JSON.parse(localStorage.getItem(`${PENDING_EXAMS_KEY}:${uid}`) ?? '[]');
         if (Array.isArray(ids)) {
