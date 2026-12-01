@@ -293,8 +293,7 @@ export async function loadArchiveFromCloud(uid: string): Promise<CloudLoadResult
 
 /**
  * Explicit full snapshot backup. No automatic callers.
- * Upserts current exams/students, removes deleted cloud entries only after
- * all current documents are written, and updates the backup timestamp last.
+ * Upserts current exams/students without deleting existing cloud entries.
  */
 export async function backupFullArchiveToCloud(
   uid: string,
@@ -369,15 +368,6 @@ export async function backupFullArchiveToCloud(
     for (let i = 0; i < operations.length; i += 200) {
       const batch = writeBatch(db);
       operations.slice(i, i + 200).forEach(op => op(batch));
-      await batch.commit();
-    }
-    const stale = [
-      ...existingExams.docs.filter(d => !examKeys.includes(d.id)),
-      ...existingStudents.docs.filter(d => !studentKeys.includes(d.id)),
-    ];
-    for (let i = 0; i < stale.length; i += 200) {
-      const batch = writeBatch(db);
-      stale.slice(i, i + 200).forEach(d => batch.delete(d.ref));
       await batch.commit();
     }
     await runTransaction(db, async transaction => {
