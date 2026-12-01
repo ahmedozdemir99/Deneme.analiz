@@ -1,3 +1,4 @@
+import type { BranchExam } from '../utils/branchHistory';
 import { readBranchExams, updateBranchExams } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -43,7 +44,7 @@ export interface UseCloudBackupResult {
   signInWithGoogleRedirect: () => Promise<void>;
   signOutFromCloud: () => Promise<void>;
   queueNewExams: (next: ExamArchiveState, examIds: string[]) => void;
-  backupNow: () => Promise<boolean>;
+  backupNow: (imported?: { archive: ExamArchiveState; branches?: BranchExam[] }) => Promise<boolean>;
   restoreFromCloud: () => Promise<boolean>;
 }
 
@@ -208,7 +209,7 @@ export function useCloudBackup(
     }
   }, []);
 
-  const backupNow = useCallback(async (): Promise<boolean> => {
+  const backupNow = useCallback(async (imported?: { archive: ExamArchiveState; branches?: BranchExam[] }): Promise<boolean> => {
     const activeUser = userRef.current;
     if (!activeUser) return false;
     if (syncInFlightRef.current || hydrationRef.current) return false;
@@ -223,18 +224,23 @@ export function useCloudBackup(
       setErrorMessage(null);
       setErrorCode(null);
       try {
-        const source = archiveRef.current;
-        const timestamp = await replaceSharedSnapshot(
+        const source = imported?.archive ?? archiveRef.current;
+        const saved = await replaceSharedSnapshot(
           activeUser.uid,
           activeUser.displayName || activeUser.email || 'Öğretmen',
           source,
-          readBranchExams()
+          imported ? imported.branches : readBranchExams()
         );
         if (userRef.current?.uid !== activeUser.uid) return false;
-        if (!timestamp) { setSyncStatus('idle'); return false; }
+        if (!saved) { setSyncStatus('idle'); return false; }
+        if (imported) {
+          updateBranchExams(() => saved.branches);
+          archiveRef.current = source;
+          onReplaceArchive(source);
+        }
         if (archiveRef.current === source) pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
-        persistBackupTimestamp(timestamp);
+        persistBackupTimestamp(saved.timestamp);
         setSyncStatus(pendingExamIdsRef.current.size ? 'pending' : 'synced');
         return true;
       } catch (error) {
@@ -252,7 +258,7 @@ export function useCloudBackup(
     } finally {
       syncInFlightRef.current = null;
     }
-  }, [persistBackupTimestamp, persistPendingExams]);
+  }, [persistBackupTimestamp, persistPendingExams, onReplaceArchive]);
 
   const queueNewExams = useCallback((next: ExamArchiveState, examIds: string[]) => {
     const activeUser = userRef.current;
