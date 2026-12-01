@@ -47,6 +47,9 @@ export function BranchOutcomePanel({ exam, exams, rows, onSave }: {
         map.set(n,match[2]);
       }
       if (!map.size) throw new Error('En az bir soru eşleştirin.');
+      const required = [...new Set(missing.flatMap(row => Object.keys(row.items ?? {}).map(Number)))].sort((a,b)=>a-b);
+      const unmapped = required.filter(q=>!map.has(q));
+      if (unmapped.length) throw new Error('Eksik eşleştirme: ' + unmapped.join(', ') + '. Ölçülen tüm sorulara kazanım girin.');
       let count = 0;
       const results = exam.results.map(row => {
         if (row.outcomes?.length) return row;
@@ -95,12 +98,12 @@ export function BranchOutcomePanel({ exam, exams, rows, onSave }: {
       <label className="text-sm">Öğrenci / sınıf kapsamı<select className={field} value={studentId} onChange={e=>setStudentId(e.target.value)}><option value="">Seçili grubun tamamı</option>{rows.map(r=><option key={branchStudentId(r)} value={branchStudentId(r)}>{studentLabel(r)}</option>)}</select></label>
       <label className="text-sm">Eksik başarı eşiği<select className={field} value={threshold} onChange={e=>setThreshold(Number(e.target.value))}>{[50,60,70,80,90].map(n=><option key={n} value={n}>%{n} altında</option>)}</select></label>
     </div>
-    <p className="text-xs text-slate-600">Yalnızca ölçülmüş kazanımlar gösterilir. Ölçülmeyen kazanımlar eksik kabul edilmez. Oranlar doğru / ölçülen soru sayısıdır.</p>
+    <p className="text-xs text-slate-600">Yalnızca ölçülmüş kazanımlar gösterilir. Ölçülmeyen kazanımlar eksik kabul edilmez. Oranlar doğru / ölçülen soru sayısıdır. Renkler: %50 altı öncelikli, %50–70 arası geliştirilmeli, %70 ve üzeri yeterli. Seçilen eşik destek listesi ve raporu belirler.</p>
     {topics.map(t=><div key={t.title} className="space-y-1"><div className="flex flex-wrap justify-between gap-1 text-sm"><b>{t.title}</b><span>%{pct(t.rate)} · {label(t.rate)}</span></div><div className="h-2 overflow-hidden rounded bg-slate-200"><div className={'h-full '+(t.rate<.5?'bg-rose-600':t.rate<.7?'bg-amber-500':'bg-emerald-600')} style={{width:pct(t.rate)+'%'}}/></div><p className="text-xs text-slate-600">{t.students} öğrenci · {t.total} ölçülen cevap · {recommendation(t.rate)}</p></div>)}
     {!topics.length && <p className="text-sm">Bu kapsamda ölçülmüş kazanım yok.</p>}
     {summary.length>0 && <div className="space-y-2 border-t pt-3"><label className="text-sm font-semibold">Kazanıma göre destek grubu ve gelişim<select className={field} value={focus ? normalizeTurkish(focus.title):''} onChange={e=>setTopic(e.target.value)}>{summary.map(t=><option key={t.title} value={normalizeTurkish(t.title)}>{t.title}</option>)}</select></label><p className="text-sm">{group.length} öğrenci seçilen eşiğin altında.</p><ul className="space-y-1 text-sm">{group.map(t=><li key={branchStudentId(t.row)}>{studentLabel(t.row)} — %{pct(t.rate)}</li>)}</ul><h4 className="font-semibold text-sm">Denemelere göre kazanım gelişimi</h4><p className="text-xs text-slate-600">Yalnızca aynı ders ve aynı kazanım adı karşılaştırılır; ölçülen soru sayıları değişebilir.</p>{history.map(h=><p key={h.exam.id} className="text-sm">{h.exam.date} · {h.exam.name} · %{pct(h.value.rate)} ({h.value.total} cevap)</p>)}{history.length<2 && <p className="text-sm">Karşılaştırma için en az iki ölçüm gerekir.</p>}</div>}
     <div className="flex flex-wrap gap-2"><button type="button" className={action} disabled={!gaps.length} onClick={excel}>Eksikleri Excel indir</button><button type="button" className={action} disabled={!gaps.length} onClick={print}>Yazdır / PDF kaydet</button></div>
-    {missing.length>0 && <details className="border-t pt-3"><summary className="cursor-pointer font-semibold">Soru–kazanım eşleştir ({missing.length} öğrenci)</summary><p className="my-2 text-sm">Yalnızca kazanım bilgisi olmayan öğrenciler doldurulur; mevcut kazanımlar ve sınav sonuçları değiştirilmez. Her satıra bir soru yazın (1–{maxQuestions}).</p><textarea className={field} rows={6} value={mapping} onChange={e=>setMapping(e.target.value)} placeholder={'1: Üslü ifadeler\n2: Kareköklü ifadeler'}/><button type="button" className={action} onClick={saveMapping}>Eşleştirmeyi kaydet</button></details>}
+    {missing.length>0 && <details className="border-t pt-3"><summary className="cursor-pointer font-semibold">Soru–kazanım eşleştir ({missing.length} öğrenci)</summary><p className="my-2 text-sm">Yalnızca kazanım bilgisi olmayan öğrenciler doldurulur; mevcut kazanımlar ve sınav sonuçları değiştirilmez. Ölçülen tüm soruları eşleştirin; her satıra bir soru yazın (1–{maxQuestions}).</p><textarea className={field} rows={6} value={mapping} onChange={e=>setMapping(e.target.value)} placeholder={'1: Üslü ifadeler\n2: Kareköklü ifadeler'}/><button type="button" className={action} onClick={saveMapping}>Eşleştirmeyi kaydet</button></details>}
     {message && <p role="status" className="text-sm">{message}</p>}
   </section>;
 }
