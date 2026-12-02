@@ -1,5 +1,5 @@
 import type { BranchExam } from '../utils/branchHistory';
-import { readBranchExams, updateBranchExams } from '../utils/branchArchive';
+import { readBranchExams, updateBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getRedirectResult,
@@ -14,6 +14,7 @@ import { ExamArchiveState } from '../types/exam';
 import {
   replaceSharedSnapshot,
   readSharedSnapshot,
+  mergeLocalAndCloudArchives,
 } from '../utils/cloudBackup';
 
 
@@ -236,18 +237,42 @@ export function useCloudBackup(
       setErrorMessage(null);
       setErrorCode(null);
       try {
-        const source = imported?.archive ?? archiveRef.current;
+        const original = archiveRef.current;
+        const localBranches = readBranchExams();
+        let source = imported?.archive ?? original;
+        let branches = imported ? imported.branches : localBranches;
+        let expected = imported ? undefined : (baseline.current?.revision ?? null);
+        let reconciled = false;
+        if (!imported) {
+          const cloud = await readSharedSnapshot(activeUser.uid);
+          if (userRef.current?.uid !== activeUser.uid) return false;
+          if (cloud.revision !== expected) {
+            // Keep a recovery copy before reconciling two independent versions.
+            localStorage.setItem('deneme-before-cloud-merge:v1', makeArchiveJson(original, localBranches));
+            source = mergeLocalAndCloudArchives(original, cloud.archive).merged;
+            branches = mergeBranchBackup(cloud.branches, localBranches).exams;
+            if (!window.confirm('Bulut arşivi güncellenmiş. Yerel ve bulut kayıtları birleştirilecek; mevcut bulut sonuçları korunacak. Cihazdaki arşivin güvenlik kopyası alındı. Devam edilsin mi?')) {
+              setSyncStatus('idle');
+              return false;
+            }
+            expected = cloud.revision;
+            reconciled = true;
+          }
+          if (archiveRef.current !== original || JSON.stringify(readBranchExams()) !== JSON.stringify(localBranches)) {
+            throw new Error('Yedekleme sırasında yerel arşiv değişti. Yeniden deneyin.');
+          }
+        }
         const saved = await replaceSharedSnapshot(
           activeUser.uid,
           activeUser.displayName || activeUser.email || 'Öğretmen',
           source,
-          imported ? imported.branches : readBranchExams(),
+          branches,
           undefined,
-          imported ? undefined : (baseline.current?.revision ?? null)
+          expected
         );
         if (userRef.current?.uid !== activeUser.uid) return false;
         if (!saved) { setSyncStatus('idle'); return false; }
-        if (imported) {
+        if (imported || (reconciled && archiveRef.current === original && JSON.stringify(readBranchExams()) === JSON.stringify(localBranches))) {
           updateBranchExams(() => saved.branches);
           archiveRef.current = source;
           onReplaceArchive(source);
