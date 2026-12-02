@@ -337,39 +337,83 @@ service cloud.firestore {
       }
     }
 
-    // Shared school archive: verified Google accounts only.
-    function sharedGoogleUser() {
+    function denemeGoogleUser() {
       return isVerifiedUser() &&
-        request.auth.token.firebase.sign_in_provider == 'google.com';
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        request.auth.token.email is string;
     }
+
+    function denemeTeacher() {
+      return denemeGoogleUser() &&
+        get(/databases/$(database)/documents/denemeTeachers/$(request.auth.uid)).data.active == true;
+    }
+
+    function denemeStudentMode() {
+      return get(/databases/$(database)/documents/denemeAccess/config).data.mode == 'students';
+    }
+
+    function denemeStudentCanRead(id) {
+      let email = request.auth.token.email.lower();
+      let link = get(/databases/$(database)/documents/denemeStudentAccess/$(email)).data;
+      return existing().ownerId == 'bilge_ortak_arsiv' && link.studentId == id &&
+        link.name == existing().name &&
+        link.number == existing().numara && link.classroom == existing().sinif;
+    }
+
+    function denemeStudentLinkMatchesRecord(link) {
+      let id = link.studentId;
+      let student = get(/databases/$(database)/documents/denemeArchives/bilge_ortak_arsiv/students/$(id)).data;
+      return student.id == id && student.ownerId == 'bilge_ortak_arsiv' &&
+        student.name == link.name && student.numara == link.number && student.sinif == link.classroom;
+    }
+
+    // The Firebase project administrator provisions teachers before publishing these rules.
+    match /denemeAccess/config {
+      allow get: if denemeGoogleUser();
+    }
+    match /denemeTeachers/{uid} {
+      allow get: if denemeGoogleUser() && request.auth.uid == uid;
+    }
+    match /denemeStudentAccess/{email} {
+      allow get: if denemeTeacher() || (denemeGoogleUser() && denemeStudentMode() &&
+        request.auth.token.email.lower() == email);
+      allow list, delete: if denemeTeacher();
+      allow create: if denemeTeacher() && denemeStudentMode() &&
+        email.size() <= 254 && email == email.lower() && email.matches('^[^ @]+@[^ @]+[.][^ @]+$') &&
+        incoming().keys().hasAll(['studentId', 'name', 'number', 'classroom']) &&
+        incoming().keys().hasOnly(['studentId', 'name', 'number', 'classroom']) &&
+        isValidId(incoming().studentId) && denemeStudentLinkMatchesRecord(incoming());
+    }
+
     match /denemeArchives/bilge_ortak_arsiv {
-      allow get: if sharedGoogleUser();
-      allow create, update: if sharedGoogleUser() &&
+      allow get: if denemeTeacher();
+      allow create, update: if denemeTeacher() &&
         incoming().ownerId == 'bilge_ortak_arsiv' &&
         incoming().updatedAt == request.time;
       match /{group}/{id} {
-        allow read: if sharedGoogleUser() && group in ['exams', 'students', 'branches'];
-        allow create, update: if sharedGoogleUser() &&
+        allow get, list: if denemeTeacher() && group in ['exams', 'students', 'branches'];
+        allow get: if group == 'students' && denemeGoogleUser() && denemeStudentMode() && denemeStudentCanRead(id);
+        allow create, update: if denemeTeacher() &&
           group in ['exams', 'students', 'branches'] &&
           isValidId(id) && incoming().id == id &&
           incoming().ownerId == 'bilge_ortak_arsiv' &&
           incoming().updatedAt == request.time;
-        allow delete: if sharedGoogleUser() && group in ['exams', 'students', 'branches'];
+        allow delete: if denemeTeacher() && group in ['exams', 'students', 'branches'];
       }
       match /versions/{slot} {
-        allow read: if sharedGoogleUser();
-        allow create, update: if sharedGoogleUser() &&
+        allow read: if denemeTeacher();
+        allow create, update: if denemeTeacher() &&
           slot in ['0','1','2','3','4'] &&
           incoming().slot == slot && incoming().chunkCount is int &&
           incoming().chunkCount >= 1 && incoming().chunkCount <= 40;
         match /chunks/{chunk} {
-          allow read: if sharedGoogleUser();
-          allow create, update: if sharedGoogleUser() &&
+          allow read: if denemeTeacher();
+          allow create, update: if denemeTeacher() &&
             slot in ['0','1','2','3','4'] &&
             incoming().keys().hasOnly(['revision','content']) &&
             incoming().revision is string && incoming().content is string &&
             incoming().content.size() <= 100000;
-          allow delete: if sharedGoogleUser() && slot in ['0','1','2','3','4'];
+          allow delete: if denemeTeacher() && slot in ['0','1','2','3','4'];
         }
       }
     }
