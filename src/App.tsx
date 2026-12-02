@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { ExamArchiveState, ParsedExamBundle, StudentExamRecord } from './types/exam';
 import { buildAnalysisState } from './utils/analytics';
-import { parseExamPdf } from './utils/pdfParser';
 import {
   addManualExamToStudent,
   deleteExamFromState,
@@ -40,10 +39,6 @@ const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').th
 
 type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch';
 
-const BUNDLED_SAMPLE_PDF_URL =
-  '/assets/aistudio/zekiayvenli-8s_n_f-i_leyenzeka-1denme-toplu_a3d32d85.pdf';
-const BUNDLED_SAMPLE_FILE_NAME = 'zekiayvenli-8sınıf-işleyenzeka-1denme-toplu.pdf';
-
 export default function App() {
   const [archive, setArchive] = useState<ExamArchiveState>(() => {
     return loadArchiveState() ?? EMPTY_ARCHIVE_STATE;
@@ -53,8 +48,6 @@ export default function App() {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [scan, setScan] = useState({ loaded: false, open: false });
 
-  const [isLoadingSample, setIsLoadingSample] = useState(false);
-  const [sampleProgress, setSampleProgress] = useState<{ cur: number; total: number } | null>(null);
   const [bannerMessage, setBannerMessage] = useState<{
     type: 'info' | 'error';
     text: string;
@@ -79,48 +72,6 @@ export default function App() {
     persistAndSet(next);
     queueNewExams(next, newIds);
   }, [archive.exams, persistAndSet, queueNewExams]);
-
-  const loadBundledSamplePdf = useCallback(async () => {
-    setIsLoadingSample(true);
-    setSampleProgress({ cur: 0, total: 120 });
-    try {
-      const res = await fetch(BUNDLED_SAMPLE_PDF_URL);
-      if (!res.ok) {
-        throw new Error('Örnek PDF dosyası yüklenemedi.');
-      }
-      const buffer = await res.arrayBuffer();
-      const bundle = await parseExamPdf(buffer, BUNDLED_SAMPLE_FILE_NAME, {
-        examOrder: 1,
-        isSample: true,
-        onProgress: (cur, total) => setSampleProgress({ cur, total }),
-      });
-
-      setArchive((prev) => {
-        // Avoid duplicating the bundled exam if already present with exact same name & sample flag
-        const filteredPrev = prev;
-        const alreadyLoaded = filteredPrev.exams.find(
-          (e) => e.isSample && e.fileName === BUNDLED_SAMPLE_FILE_NAME
-        );
-        const base = alreadyLoaded ? deleteExamFromState(filteredPrev, alreadyLoaded.id) : filteredPrev;
-        const { nextState } = mergeExamBundle(base, bundle);
-        saveArchiveState(nextState);
-        return nextState;
-      });
-    } catch (err) {
-      setBannerMessage({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Yüklü örnek PDF okunurken bir sorun oluştu.',
-      });
-    } finally {
-      setIsLoadingSample(false);
-      setSampleProgress(null);
-    }
-  }, []);
-
-  // Empty archives stay empty. Sample PDF import is an explicit user action.
 
   const nextExamOrder = useMemo(() => {
     if (archive.exams.length === 0) return 1;
@@ -220,6 +171,36 @@ export default function App() {
     { id: 'branch', label: 'Branş Analizi', icon: <GraduationCap className="h-4 w-4" /> },
     { id: 'weaknesses', label: 'Eksik Analizi', icon: <AlertCircle className="h-4 w-4" /> },
   ];
+
+  const googleUser = cloud.user?.emailVerified &&
+    cloud.user.providerData.some(provider => provider.providerId === 'google.com');
+
+  if (!cloud.authReady || !googleUser) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-8">
+        <section className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm" aria-labelledby="sign-in-title">
+          <GraduationCap className="mx-auto size-9 text-blue-700" aria-hidden="true" />
+          <h1 id="sign-in-title" className="mt-3 text-xl font-bold text-slate-900">LGS Deneme Analiz</h1>
+          {cloud.authReady ? (
+            <>
+              <p className="mt-2 text-sm text-slate-600">Arşivi açmak için Google hesabınızla giriş yapın.</p>
+              <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogle()}
+                className="mt-5 min-h-11 w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
+                {cloud.isSigningIn ? 'Google açılıyor…' : 'Google ile Giriş Yap'}
+              </button>
+              {cloud.errorMessage && <p role="alert" className="mt-3 text-sm text-red-700">{cloud.errorMessage}</p>}
+              {cloud.errorMessage && !cloud.isInIframe && (
+                <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogleRedirect()}
+                  className="mt-2 min-h-11 px-2 text-sm font-medium text-blue-700 underline disabled:opacity-60">
+                  Yönlendirme ile Giriş Yap
+                </button>
+              )}
+            </>
+          ) : <p role="status" className="mt-3 text-sm text-slate-600"><Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />Oturum kontrol ediliyor…</p>}
+        </section>
+      </main>
+    );
+  }
 
   const schoolLabel = archive.exams[0]?.schoolName;
 
@@ -351,38 +332,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Initial Sample PDF Parsing State */}
-        {isLoadingSample && archive.students.length === 0 ? (
-          <div className="mx-auto my-12 max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center">
-            <Loader2 className="mx-auto h-8 w-8 animate-spin text-blue-700" />
-            <h2 className="mt-4 text-base font-bold text-slate-900">
-              Deneme Sonuç PDF&apos;i Analiz Ediliyor
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Tüm öğrencilerin ders bazlı doğru, yanlış, boş, net ve kazanım sonuçları okunuyor...
-            </p>
-            {sampleProgress && sampleProgress.total > 0 && (
-              <div className="mt-5">
-                <div className="mb-1.5 flex justify-between font-mono text-xs text-slate-600 tabular-nums">
-                  <span>
-                    Sayfa {sampleProgress.cur} / {sampleProgress.total}
-                  </span>
-                  <span>
-                    %{Math.round((sampleProgress.cur / sampleProgress.total) * 100)}
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full bg-blue-700 transition-all duration-150"
-                    style={{
-                      width: `${Math.round((sampleProgress.cur / sampleProgress.total) * 100)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        ) : activeTab === 'students' && selectedStudent ? (
+        {activeTab === 'students' && selectedStudent ? (
           <StudentDetailView
             student={selectedStudent}
             nextExamOrder={nextExamOrder}
@@ -424,13 +374,12 @@ export default function App() {
         ) : activeTab === 'archive' ? (
           <ExamArchiveView
             state={analysis}
+            archive={archive}
             cloud={cloud}
             onOpenUpload={() => setIsUploadOpen(true)}
             onDeleteExam={handleDeleteExam}
             onRenameExam={handleRenameExam}
             onImportJson={handleImportJson}
-            onReloadSamplePdf={loadBundledSamplePdf}
-            isLoadingSample={isLoadingSample}
           />
         ) : (
           <SchoolWeaknessView state={analysis} onSelectStudent={handleSelectStudent} />
@@ -449,8 +398,6 @@ export default function App() {
         onBundlesParsed={handleBundlesParsed}
         existingExams={archive.exams}
         nextExamOrder={nextExamOrder}
-        onReloadSamplePdf={loadBundledSamplePdf}
-        isLoadingSample={isLoadingSample}
       />
       {scan.loaded && <React.Suspense fallback={null}>
         <ExamScanDialog open={scan.open} onClose={() => setScan({ loaded: true, open: false })} />

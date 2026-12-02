@@ -9,7 +9,6 @@ import {
   X,
   Download,
   Upload,
-  RefreshCw,
   FileText,
   FileSpreadsheet,
   Cloud,
@@ -27,24 +26,22 @@ import { formatBackupTime } from './CloudBackupControl';
 
 interface ExamArchiveViewProps {
   state: ExamArchiveState;
+  archive: ExamArchiveState;
   cloud: UseCloudBackupResult;
   onOpenUpload: () => void;
   onDeleteExam: (examId: string) => void;
   onRenameExam: (examId: string, newName: string) => void;
   onImportJson: (state: ExamArchiveState, branches?: BranchExam[]) => Promise<void>;
-  onReloadSamplePdf: () => Promise<void>;
-  isLoadingSample: boolean;
 }
 
 export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   state,
+  archive,
   cloud,
   onOpenUpload,
   onDeleteExam,
   onRenameExam,
   onImportJson,
-  onReloadSamplePdf,
-  isLoadingSample,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
@@ -55,7 +52,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const sortedExams = [...state.exams].sort((a, b) => a.examOrder - b.examOrder);
 
   const handleExportBackup = () => {
-    const blob = new Blob([makeArchiveJson(state, readBranchExams())], { type: 'application/json' });
+    const blob = new Blob([makeArchiveJson(archive, readBranchExams())], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -290,15 +287,6 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               >
                 <FileUp className="h-3.5 w-3.5" />
                 PDF Yükle
-              </button>
-              <button
-                type="button"
-                onClick={onReloadSamplePdf}
-                disabled={isLoadingSample}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isLoadingSample ? 'animate-spin' : ''}`} />
-                Örnek Okul PDF&apos;ini Yükle
               </button>
             </div>
           </div>

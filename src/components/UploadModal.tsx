@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  RefreshCw,
   Download,
 } from 'lucide-react';
 import { ExamMeta, ParsedExamBundle } from '../types/exam';
@@ -25,8 +24,6 @@ interface UploadModalProps {
     examCount: number;
   };
   nextExamOrder: number;
-  onReloadSamplePdf: () => Promise<void>;
-  isLoadingSample: boolean;
 }
 
 interface UploadResultSummary {
@@ -59,8 +56,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   onBundlesParsed,
   existingExams,
   nextExamOrder,
-  onReloadSamplePdf,
-  isLoadingSample,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -404,18 +399,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
         {/* Footer */}
         <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-6 sm:py-3.5">
-          <button
-            type="button"
-            onClick={async () => {
-              await onReloadSamplePdf();
-              onClose();
-            }}
-            disabled={isParsing || isLoadingSample}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-blue-700 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoadingSample ? 'animate-spin' : ''}`} />
-            Yüklü Örnek PDF&apos;i Tekrar Aktar
-          </button>
 
           <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto">
             <button

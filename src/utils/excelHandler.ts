@@ -14,6 +14,7 @@ import {
 } from '../types/exam';
 import {
   buildStudentKey,
+  studentImportIdentity,
   matchSubjectLabel,
   normalizeClassName,
   normalizeTurkish,
@@ -531,9 +532,7 @@ export async function parseExamExcel(
   // Deduplicate repeated student rows within the same Excel sheet
   const dedupedExcelMap = new Map<string, ParsedExamBundle['records'][number]>();
   for (const item of records) {
-    const nameSig = normalizeTurkish(item.name).replace(/\s+/g, '');
-    const cleanNo = (item.numara || '').replace(/\D/g, '').replace(/^0+/, '');
-    const key = nameSig.length >= 4 ? `N_${nameSig}` : cleanNo ? `NO_${cleanNo}` : item.studentKey;
+    const key = studentImportIdentity(item.numara, item.name, item.sinif);
     if (!dedupedExcelMap.has(key)) {
       dedupedExcelMap.set(key, item);
     }

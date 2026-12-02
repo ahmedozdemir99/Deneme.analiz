@@ -70,6 +70,12 @@ export function buildStudentKey(numara: string, name: string, sinif: string): st
   return `NAME_${cleanName}_${cleanSinif}`.slice(0, 120);
 }
 
+export function studentImportIdentity(number: string, name: string, classroom: string): string {
+  const normalizedNumber = number.replace(/\D/g, '').replace(/^0+/, '');
+  const normalizedName = normalizeTurkish(name).split(/\s+/).sort().join(' ');
+  return JSON.stringify([normalizeClassName(classroom), normalizedNumber, normalizedName]);
+}
+
 function parseTrNumber(raw: string | undefined): number | null {
   if (!raw) return null;
   let cleaned = raw.trim().replace(/%/g, '').replace(/\s+/g, '');
@@ -864,6 +870,7 @@ interface ParsedSonucBelgesi {
   subjects: Record<SubjectKey, SubjectScore>;
   toplam: SubjectScore;
   kazanimlar: KazanimResult[];
+  reportedSubjects?: Set<SubjectKey>;
 }
 
 
@@ -1164,6 +1171,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
       }
     | undefined;
 
+  const reportedSubjects = new Set<SubjectKey>();
   const subjectTableLines = leftLines.filter((l) => l.y <= tableStartY && l.y >= tableStartY - 135);
   for (const line of subjectTableLines) {
     const labelTok = line.tokens.find((t) => t.x < colAnchors.labelMaxX);
@@ -1216,6 +1224,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
 
     const subjKey = matchSubjectLabel(labelStr);
     if (subjKey && dogru !== undefined && yanlis !== undefined) {
+      reportedSubjects.add(subjKey);
       subjects[subjKey] = createSubjectScore(subjKey, dogru, yanlis, net ?? null, soru ?? null, {
         bosOverride: bos ?? null,
         basariYuzdesi,
@@ -1301,6 +1310,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
     subjects,
     toplam,
     kazanimlar,
+    reportedSubjects,
   };
 }
 
@@ -1417,7 +1427,7 @@ export async function parseExamPdf(
   // Deduplicate okulListRows in case a PDF repeated students across sections
   const uniqueOkulMap = new Map<string, OkulListRow>();
   for (const row of okulListRows) {
-    const key = buildStudentKey(row.numara, row.name, row.sinif);
+    const key = studentImportIdentity(row.numara, row.name, row.sinif);
     if (!uniqueOkulMap.has(key)) {
       uniqueOkulMap.set(key, row);
     }
@@ -1443,8 +1453,12 @@ export async function parseExamPdf(
 
   if (sonucPages.length > 0) {
     for (const sp of sonucPages) {
-      const key = buildStudentKey(sp.numara, sp.name, sp.sinif);
-      const listMatch = uniqueOkulMap.get(key);
+      const key = studentImportIdentity(sp.numara, sp.name, sp.sinif);
+      const schoolNumber = sp.numara.replace(/\D/g, '').replace(/^0+/, '');
+      const candidates = schoolNumber ? dedupedOkulRows.filter(row =>
+        normalizeClassName(row.sinif) === normalizeClassName(sp.sinif) &&
+        row.numara.replace(/\D/g, '').replace(/^0+/, '') === schoolNumber) : [];
+      const listMatch = uniqueOkulMap.get(key) ?? (candidates.length === 1 ? candidates[0] : undefined);
 
       // Prefer OKUL NET LISTESI name if SONUÇ BELGESİ dropped a glyph (e.g. "ALİ AVCIO LU" -> "ALİ AVCIOĞLU")
       const cleanName =
@@ -1575,9 +1589,7 @@ export async function parseExamPdf(
     ) {
       continue;
     }
-    const nameSig = normalizeTurkish(item.name).replace(/\s+/g, '');
-    const cleanNo = (item.numara || '').replace(/\D/g, '').replace(/^0+/, '');
-    const dedupKey = nameSig.length >= 4 ? `N_${nameSig}` : cleanNo ? `NO_${cleanNo}` : item.studentKey;
+    const dedupKey = studentImportIdentity(item.numara, item.name, item.sinif);
     const prev = dedupedRecordsMap.get(dedupKey);
     if (!prev) {
       dedupedRecordsMap.set(dedupKey, item);
@@ -1796,7 +1808,6 @@ function readZipGradeBranchPage(lines: LineCluster[], options: BranchOptions): B
 }
 
 export async function parseBranchPdf(source: ArrayBuffer, options: BranchOptions) {
-  const pdfjsLib = pdfjsLib;
   const task = pdfjsLib.getDocument({ data: new Uint8Array(source), useSystemFonts: true });
   try {
     const pdf = await task.promise;
@@ -1813,9 +1824,14 @@ export async function parseBranchPdf(source: ArrayBuffer, options: BranchOptions
       if (/SONUC BELGESI|OGRENCI KARNESI|BIREYSEL KARNE/.test(header)) {
         tableColumns = undefined;
         const result = parseSonucBelgesiPage(tokens, viewport.width);
-        const row = result?.subjectRows.get(options.subject);
-        if (result && row && result.subjectRows.size === 1) {
-          rows.push({ ...row, name: result.name, number: result.numara, classroom: result.sinif, outcomes: result.kazanimlar });
+        if (result?.reportedSubjects?.size === 1 && result.reportedSubjects.has(options.subject)) {
+          const score = result.subjects[options.subject];
+          rows.push({
+            name: result.name, number: result.numara, classroom: result.sinif,
+            questionCount: score.soru, correct: score.dogru, incorrect: score.yanlis,
+            blank: score.bos, net: score.net,
+            outcomes: result.kazanimlar.filter(outcome => outcome.subject === options.subject),
+          });
           continue;
         }
         // Some publishers use the same title for ordinary student result tables.

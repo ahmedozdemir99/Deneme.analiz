@@ -41,16 +41,57 @@ function editDistance(a: string, b: string): number {
   return dp[b.length];
 }
 
-function buildNameSignature(name: string): string {
-  return normalizeTurkish(name).replace(/\s+/g, '');
-}
-
-function buildSortedTokensSignature(name: string): string {
+function normalizedStudentName(name: string): string {
   return normalizeTurkish(name).split(/\s+/).filter(Boolean).sort().join(' ');
 }
 
 function cleanStudentNo(numara: string | undefined): string {
   return (numara || '').replace(/\D/g, '').replace(/^0+/, '');
+}
+
+type StudentIdentity = Pick<StudentProfile, 'numara' | 'name' | 'sinif'>;
+
+function findMatchingStudent<T extends StudentIdentity>(students: Iterable<T>, incoming: StudentIdentity): T | undefined {
+  const classroom = normalizeClassName(incoming.sinif);
+  const name = normalizedStudentName(incoming.name);
+  const number = cleanStudentNo(incoming.numara);
+  const numberedMatches: T[] = [];
+  const nameMatches: T[] = [];
+
+  for (const student of students) {
+    if (normalizeClassName(student.sinif) !== classroom) continue;
+    const existingName = normalizedStudentName(student.name);
+    const existingNumber = cleanStudentNo(student.numara);
+    if (number && existingNumber) {
+      if (number === existingNumber && (name === existingName ||
+          (name.length >= 6 && existingName.length >= 6 && editDistance(name, existingName) <= 2))) {
+        numberedMatches.push(student);
+      }
+    } else if (name && name === existingName) {
+      nameMatches.push(student);
+    }
+  }
+
+  const matches = numberedMatches.length ? numberedMatches : nameMatches;
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function unusedStudentId(student: StudentIdentity, requestedId: string, used: { has(id: string): boolean }): string {
+  const legacy = buildStudentKey(student.numara, student.name, student.sinif);
+  const classroom = normalizeTurkish(normalizeClassName(student.sinif)).replace(/\s+/g, '_');
+  const base = cleanStudentNo(student.numara) ? (legacy + '_' + classroom).slice(0, 120) : legacy;
+  if (requestedId && /^[A-Za-z0-9_-]{1,128}$/.test(requestedId) && !used.has(requestedId)) return requestedId;
+  if (!used.has(base)) return base;
+  const prefix = base.slice(0, 112);
+  let suffix = 2;
+  while (used.has(prefix + '_' + suffix)) suffix++;
+  return prefix + '_' + suffix;
+}
+
+function hasExamResult(record: StudentExamRecord): boolean {
+  return record.lgsPuan > 0 || !!record.toplam?.dogru || !!record.toplam?.yanlis ||
+    !!record.toplam?.net || Object.values(record.subjects ?? {}).some(score =>
+      score.dogru > 0 || score.yanlis > 0 || !!score.net);
 }
 
 function scoreNameQuality(name: string): number {
@@ -83,28 +124,23 @@ function mergeStudentExamRecords(
   validExamIds?: Set<string>
 ): StudentExamRecord[] {
   const byExamId = new Map<string, StudentExamRecord>();
-  const bySignature = new Map<string, string>();
 
   const addRecord = (rec: StudentExamRecord) => {
-    // Ignore absent / "Girmedi" placeholder rows (0 score, 0 correct, 0 wrong, 0 net)
-    if (!isAttendedExamRecord(rec)) return;
-    if (validExamIds && validExamIds.size > 0 && !validExamIds.has(rec.examId)) return;
-    const sig = `${normalizeTurkish(rec.examName)}__${rec.examDate}__${Math.round(rec.lgsPuan * 10)}__${Math.round(rec.toplam.net * 100)}`;
-    const targetId = byExamId.has(rec.examId)
-      ? rec.examId
-      : bySignature.get(sig) ?? rec.examId;
+    if (!rec || (validExamIds && !validExamIds.has(rec.examId))) return;
+    const targetId = rec.examId;
 
     const prev = byExamId.get(targetId);
     if (!prev) {
       byExamId.set(rec.examId, rec);
-      bySignature.set(sig, rec.examId);
     } else {
       const prevRichness =
+        (hasExamResult(prev) ? 10_000 : 0) + (isAttendedExamRecord(prev) ? 100_000 : 0) +
         (prev.kazanimlar?.length ?? 0) * 10 +
         (prev.dereceler?.okul ? 3 : 0) +
         (prev.dereceler?.genel ? 2 : 0) +
         (prev.lgsPuan > 0 ? 5 : 0);
       const recRichness =
+        (hasExamResult(rec) ? 10_000 : 0) + (isAttendedExamRecord(rec) ? 100_000 : 0) +
         (rec.kazanimlar?.length ?? 0) * 10 +
         (rec.dereceler?.okul ? 3 : 0) +
         (rec.dereceler?.genel ? 2 : 0) +
@@ -112,21 +148,10 @@ function mergeStudentExamRecords(
 
       const winner = recRichness >= prevRichness ? rec : prev;
       const loser = recRichness >= prevRichness ? prev : rec;
-      const canonicalExamId =
-        validExamIds && !validExamIds.has(prev.examId) && validExamIds.has(rec.examId)
-          ? rec.examId
-          : prev.examId;
-
-      if (canonicalExamId !== targetId) {
-        byExamId.delete(targetId);
-        bySignature.set(sig, canonicalExamId);
-      }
-
-      byExamId.set(canonicalExamId, {
+      byExamId.set(targetId, {
         ...winner,
-        examId: canonicalExamId,
         kazanimlar:
-          winner.kazanimlar.length >= loser.kazanimlar.length
+          (winner.kazanimlar?.length ?? 0) >= (loser.kazanimlar?.length ?? 0)
             ? winner.kazanimlar
             : loser.kazanimlar,
       });
@@ -142,12 +167,7 @@ function mergeStudentExamRecords(
   });
 }
 
-/**
- * Heals and deduplicates an entire ExamArchiveState:
- * - Merges duplicate StudentProfile entries (same name, reversed tokens, matching number, or minor Turkish glyph typos)
- * - Deduplicates each student's exam records
- * - Normalizes canonical Firestore-safe student IDs and recalculates exam participant counts
- */
+/** Normalizes identified duplicates without using attendance to remove archived results. */
 export function deduplicateArchiveState(state: ExamArchiveState): {
   state: ExamArchiveState;
   removedDuplicates: number;
@@ -162,117 +182,40 @@ export function deduplicateArchiveState(state: ExamArchiveState): {
 
   const validExamIds = new Set(examMetaMap.keys());
 
-  // 2. Merge duplicate StudentProfiles
-  const mergedList: StudentProfile[] = [];
-  const byExactName = new Map<string, number>();
-  const bySortedTokens = new Map<string, number>();
-  const byNo = new Map<string, number>();
+  const mergedStudents = new Map<string, StudentProfile>();
 
-  for (const rawStudent of state.students) {
-    if (!rawStudent || !rawStudent.name) continue;
-    const sinif = normalizeClassName(rawStudent.sinif || '8-A');
-    const nameSig = buildNameSignature(rawStudent.name);
-    const sortedTokens = buildSortedTokensSignature(rawStudent.name);
-    const no = cleanStudentNo(rawStudent.numara);
-
-    let matchIdx: number | undefined;
-
-    // 2a. Exact normalized name match (catches "HALİL BALCI" vs "Halil Balcı" vs "HALIL  BALCI" regardless of ID/number drift)
-    if (nameSig.length >= 3 && byExactName.has(nameSig)) {
-      matchIdx = byExactName.get(nameSig);
-    }
-
-    // 2b. Reversed name token match ("BALCI HALİL" vs "HALİL BALCI")
-    if (matchIdx === undefined && sortedTokens.length >= 3 && bySortedTokens.has(sortedTokens)) {
-      matchIdx = bySortedTokens.get(sortedTokens);
-    }
-
-    // 2c. Same non-zero student number with compatible name
-    if (matchIdx === undefined && no && byNo.has(no)) {
-      const candidateIdx = byNo.get(no)!;
-      const candidateSig = buildNameSignature(mergedList[candidateIdx].name);
-      if (
-        editDistance(candidateSig, nameSig) <= 3 ||
-        (candidateSig.length >= 4 && candidateSig.slice(0, 4) === nameSig.slice(0, 4))
-      ) {
-        matchIdx = candidateIdx;
-      }
-    }
-
-    // 2d. Fuzzy 1-2 character typo match (handles PDF font glyph drops like Ğ/Ş/İ)
-    if (matchIdx === undefined && nameSig.length >= 6) {
-      for (let i = 0; i < mergedList.length; i++) {
-        const candidateSig = buildNameSignature(mergedList[i].name);
-        if (editDistance(candidateSig, nameSig) <= 2) {
-          matchIdx = i;
-          break;
-        }
-      }
-    }
-
-    if (matchIdx !== undefined) {
-      const target = mergedList[matchIdx];
-      const mergedNo = cleanStudentNo(target.numara) || no || '0';
-      const mergedName = pickBetterName(target.name, rawStudent.name);
-      const mergedSinif = pickBetterClass(target.sinif, sinif);
-      const mergedExams = mergeStudentExamRecords(target.exams, rawStudent.exams || [], validExamIds);
-
-      mergedList[matchIdx] = {
-        ...target,
-        numara: mergedNo,
-        name: mergedName,
-        sinif: mergedSinif,
-        exams: mergedExams,
-      };
-
-      const updatedSig = buildNameSignature(mergedName);
-      const updatedTokens = buildSortedTokensSignature(mergedName);
-      if (updatedSig) byExactName.set(updatedSig, matchIdx);
-      if (nameSig) byExactName.set(nameSig, matchIdx);
-      if (updatedTokens) bySortedTokens.set(updatedTokens, matchIdx);
-      if (sortedTokens) bySortedTokens.set(sortedTokens, matchIdx);
-      if (mergedNo && mergedNo !== '0') byNo.set(mergedNo, matchIdx);
+  const studentsByIdentity = [...state.students].sort((a, b) =>
+    Number(!!cleanStudentNo(b?.numara)) - Number(!!cleanStudentNo(a?.numara)));
+  for (const student of studentsByIdentity) {
+    if (!student?.name) continue;
+    const incoming = { ...student, sinif: normalizeClassName(student.sinif || '8-A') };
+    const matching = findMatchingStudent(mergedStudents.values(), incoming);
+    if (matching) {
+      mergedStudents.set(matching.id, {
+        ...matching,
+        name: pickBetterName(matching.name, incoming.name),
+        numara: cleanStudentNo(matching.numara) || cleanStudentNo(incoming.numara) || '0',
+        exams: mergeStudentExamRecords(matching.exams, incoming.exams || [], validExamIds),
+      });
     } else {
-      const idx = mergedList.length;
-      const canonicalId = buildStudentKey(no || '0', rawStudent.name, sinif);
-      const cleanProfile: StudentProfile = {
-        id: canonicalId,
-        numara: no || '0',
-        name: rawStudent.name.replace(/\s+/g, ' ').trim(),
-        sinif,
-        exams: mergeStudentExamRecords([], rawStudent.exams || [], validExamIds),
-      };
-      mergedList.push(cleanProfile);
-      if (nameSig) byExactName.set(nameSig, idx);
-      if (sortedTokens) bySortedTokens.set(sortedTokens, idx);
-      if (no) byNo.set(no, idx);
+      const id = unusedStudentId(incoming, incoming.id, mergedStudents);
+      mergedStudents.set(id, {
+        ...incoming,
+        id,
+        numara: cleanStudentNo(incoming.numara) || '0',
+        exams: mergeStudentExamRecords([], incoming.exams || [], validExamIds),
+      });
     }
   }
-
-  // Ensure every student has a unique Firestore-safe ID
-  const usedIds = new Set<string>();
-  const finalStudents = mergedList
-    .filter((s) => s.exams.length > 0)
-    .map((s) => {
-      let id = buildStudentKey(s.numara, s.name, s.sinif);
-      if (usedIds.has(id)) {
-        const sig = buildNameSignature(s.name).slice(0, 8);
-        id = `${id}_${sig}`;
-        let counter = 2;
-        while (usedIds.has(id)) {
-          id = `${id}_${counter++}`;
-        }
-      }
-      usedIds.add(id);
-      return { ...s, id };
-    });
+  const finalStudents = [...mergedStudents.values()];
 
   const removedDuplicates = Math.max(0, state.students.length - finalStudents.length);
 
-  // 3. Recompute accurate participant counts & school averages per exam so all charts/rankings stay synced
+  // Recalculate statistics from completed results while keeping every record in the archive.
   const examRecordsMap = new Map<string, StudentExamRecord[]>();
   for (const st of finalStudents) {
     for (const ex of st.exams) {
+      if (!isAttendedExamRecord(ex)) continue;
       const arr = examRecordsMap.get(ex.examId);
       if (arr) {
         arr.push(ex);
@@ -326,16 +269,7 @@ export function loadArchiveState(): ExamArchiveState | null {
     if (!parsed || !Array.isArray(parsed.exams) || !Array.isArray(parsed.students)) {
       return null;
     }
-    const { state: cleaned, removedDuplicates } = deduplicateArchiveState(parsed);
-    if (removedDuplicates > 0) {
-      // Automatically persist healed state so duplicates are gone immediately
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-      } catch {
-        // ignore quota error
-      }
-    }
-    return cleaned;
+    return parsed;
   } catch {
     return null;
   }
@@ -377,8 +311,6 @@ export function mergeExamBundle(
   const examMeta = target ?? { ...bundle.examMeta, examOrder: nextOrder };
 
   const studentMap = new Map<string, StudentProfile>();
-  const exactNameIndex = new Map<string, string>();
-  const sortedTokenNameIndex = new Map<string, string>();
 
   for (const s of baseline.students) {
     studentMap.set(s.id, {
@@ -386,8 +318,6 @@ export function mergeExamBundle(
       sinif: normalizeClassName(s.sinif),
       exams: [...s.exams],
     });
-    exactNameIndex.set(buildNameSignature(s.name), s.id);
-    sortedTokenNameIndex.set(buildSortedTokensSignature(s.name), s.id);
   }
 
   let matchedCount = 0;
@@ -402,39 +332,7 @@ export function mergeExamBundle(
       examOrder: examMeta.examOrder,
     };
 
-    const incomingSig = buildNameSignature(item.name);
-    const incomingSortedTokens = buildSortedTokensSignature(item.name);
-
-    // 1. Exact normalized name match first (most reliable across publishers even when numbers differ)
-    let targetId: string | undefined = exactNameIndex.get(incomingSig);
-
-    // 2. Reversed "SOYAD AD" vs "AD SOYAD" token match
-    if (!targetId) {
-      targetId = sortedTokenNameIndex.get(incomingSortedTokens);
-    }
-
-    // 3. Match by Student Key (NO_<numara>) if names are compatible
-    if (!targetId && studentMap.has(item.studentKey)) {
-      const existingByNo = studentMap.get(item.studentKey)!;
-      const existingSig = buildNameSignature(existingByNo.name);
-      const dist = editDistance(existingSig, incomingSig);
-      const sameTokens = buildSortedTokensSignature(existingByNo.name) === incomingSortedTokens;
-      if (sameTokens || dist <= 3 || existingSig.slice(0, 4) === incomingSig.slice(0, 4)) {
-        targetId = item.studentKey;
-      }
-    }
-
-    // 4. Fuzzy 1-2 character match (handles dropped Turkish letters like Ğ/Ş/İ in PDF fonts)
-    if (!targetId && incomingSig.length >= 6) {
-      for (const [existingId, existingStudent] of studentMap.entries()) {
-        if (editDistance(buildNameSignature(existingStudent.name), incomingSig) <= 2) {
-          targetId = existingId;
-          break;
-        }
-      }
-    }
-
-    const existing = targetId ? studentMap.get(targetId) : undefined;
+    const existing = findMatchingStudent(studentMap.values(), { ...item, sinif: cleanSinif });
     if (existing) {
       matchedCount += 1;
       if ((!existing.numara || existing.numara === '0') && item.numara && item.numara !== '0') {
@@ -445,15 +343,13 @@ export function mergeExamBundle(
       const old = existing.exams.find(e => e.examId === examMeta.id);
       existing.exams = existing.exams.filter(e => e.examId !== examMeta.id);
       if (old && target) {
-        const preferred = isAttendedExamRecord(updatedRecord) ? updatedRecord : old;
+        const preferred = isAttendedExamRecord(updatedRecord) || (!isAttendedExamRecord(old) && hasExamResult(updatedRecord))
+          ? updatedRecord : old;
         existing.exams.push({ ...preferred, kazanimlar: updatedRecord.kazanimlar.length ? updatedRecord.kazanimlar : old.kazanimlar });
       } else existing.exams.push(updatedRecord);
     } else {
       newStudentsCount += 1;
-      let newId = buildStudentKey(item.numara, item.name, cleanSinif);
-      if (studentMap.has(newId)) {
-        newId = `${newId}_${incomingSig.slice(0, 6)}`;
-      }
+      const newId = unusedStudentId({ ...item, sinif: cleanSinif }, '', studentMap);
       const newProfile: StudentProfile = {
         id: newId,
         numara: item.numara || '0',
@@ -462,8 +358,6 @@ export function mergeExamBundle(
         exams: [updatedRecord],
       };
       studentMap.set(newProfile.id, newProfile);
-      exactNameIndex.set(incomingSig, newProfile.id);
-      sortedTokenNameIndex.set(incomingSortedTokens, newProfile.id);
     }
   }
 
