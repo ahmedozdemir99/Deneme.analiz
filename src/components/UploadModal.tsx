@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FileUp,
   FileText,
@@ -63,6 +63,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   isLoadingSample,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [targetExamId, setTargetExamId] = useState('');
   const [customExamName, setCustomExamName] = useState('');
@@ -73,6 +74,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [progressPct, setProgressPct] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resultSummary, setResultSummary] = useState<UploadResultSummary | null>(null);
+
+  useEffect(() => {
+    if (isOpen && (resultSummary || errorMsg) && bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    }
+  }, [isOpen, resultSummary, errorMsg]);
 
   if (!isOpen) return null;
 
@@ -169,16 +176,16 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex min-h-0 items-center justify-center overflow-hidden bg-slate-900/50 p-2 sm:p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-modal-title"
     >
-      <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white shadow-xl">
+      <div className="flex max-h-full min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4">
           <div>
-            <h2 id="upload-modal-title" className="text-lg font-bold text-slate-900">
+            <h2 id="upload-modal-title" className="text-base sm:text-lg font-bold text-slate-900">
               Toplu Deneme Sonuç Dosyası Yükle (PDF / Excel)
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
@@ -189,7 +196,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             type="button"
             onClick={handleClose}
             disabled={isParsing}
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+            className="shrink-0 rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
             aria-label="Kapat"
           >
             <X className="h-5 w-5" />
@@ -197,7 +204,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="space-y-4 px-6 py-5">
+        <div ref={bodyRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:space-y-4 sm:px-6 sm:py-5">
           {/* Dropzone */}
           <div
             onDragOver={(e) => {
@@ -211,7 +218,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               handleFilesAdded(e.dataTransfer.files);
             }}
             onClick={() => !isParsing && fileInputRef.current?.click()}
-            className={`cursor-pointer rounded-lg border-2 border-dashed px-6 py-7 text-center transition-colors ${
+            className={`cursor-pointer rounded-lg border-2 border-dashed px-3 py-4 sm:px-6 sm:py-7 text-center transition-colors ${
               isDragging
                 ? 'border-blue-600 bg-blue-50/70'
                 : 'border-slate-300 bg-slate-50/60 hover:border-slate-400 hover:bg-slate-50'
@@ -396,7 +403,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/60 px-6 py-3.5 rounded-b-xl">
+        <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-6 sm:py-3.5">
           <button
             type="button"
             onClick={async () => {
@@ -410,7 +417,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             Yüklü Örnek PDF&apos;i Tekrar Aktar
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto">
             <button
               type="button"
               onClick={handleClose}
@@ -423,7 +430,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               type="button"
               onClick={handleParseAll}
               disabled={selectedFiles.length === 0 || isParsing}
-              className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+              className="min-w-0 rounded-lg bg-blue-700 px-3 py-2 text-sm sm:px-4 font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isParsing ? 'Okunuyor...' : 'Analiz Et ve Arşive Ekle'}
             </button>
