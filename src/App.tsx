@@ -1,6 +1,6 @@
 import type { BranchExam } from './utils/branchHistory';
 import { BranchAnalysisView } from './components/BranchAnalysisView';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileUp,
   ScanLine,
@@ -34,6 +34,9 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { CloudBackupControl } from './components/CloudBackupControl';
 import { LeaderboardView } from './components/LeaderboardView';
 import { useCloudBackup } from './hooks/useCloudBackup';
+import { readDenemeAccess, type DenemeAccess } from './utils/studentAccess';
+import { StudentAccessControl } from './components/StudentAccessControl';
+import { StudentProgressView } from './components/StudentProgressView';
 
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
 
@@ -63,6 +66,23 @@ export default function App() {
 
   const cloud = useCloudBackup(archive, persistAndSet, setBannerMessage);
   const { queueNewExams } = cloud;
+  const googleUser = cloud.user?.emailVerified &&
+    cloud.user.providerData.some(provider => provider.providerId === 'google.com') ? cloud.user : null;
+  const [accessResult, setAccessResult] = useState<{ uid: string; access: DenemeAccess | null }>();
+  const [accessAttempt, setAccessAttempt] = useState(0);
+  const activeAccess = accessResult?.uid === googleUser?.uid ? accessResult : undefined;
+
+  useEffect(() => {
+    if (!googleUser) {
+      setAccessResult(undefined);
+      return;
+    }
+    let active = true;
+    readDenemeAccess(googleUser)
+      .then(access => { if (active) setAccessResult({ uid: googleUser.uid, access }); })
+      .catch(() => { if (active) setAccessResult({ uid: googleUser.uid, access: null }); });
+    return () => { active = false; };
+  }, [googleUser, accessAttempt]);
 
   const saveNewExams = useCallback((next: ExamArchiveState) => {
     const previousIds = new Set(archive.exams.map((exam) => exam.id));
@@ -172,9 +192,6 @@ export default function App() {
     { id: 'weaknesses', label: 'Eksik Analizi', icon: <AlertCircle className="h-4 w-4" /> },
   ];
 
-  const googleUser = cloud.user?.emailVerified &&
-    cloud.user.providerData.some(provider => provider.providerId === 'google.com');
-
   if (!cloud.authReady || !googleUser) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-8">
@@ -183,7 +200,7 @@ export default function App() {
           <h1 id="sign-in-title" className="mt-3 text-xl font-bold text-slate-900">LGS Deneme Analiz</h1>
           {cloud.authReady ? (
             <>
-              <p className="mt-2 text-sm text-slate-600">Arşivi açmak için Google hesabınızla giriş yapın.</p>
+              <p className="mt-2 text-sm text-slate-600">Devam etmek için Google hesabınızla giriş yapın.</p>
               <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogle()}
                 className="mt-5 min-h-11 w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
                 {cloud.isSigningIn ? 'Google açılıyor…' : 'Google ile Giriş Yap'}
@@ -197,6 +214,32 @@ export default function App() {
               )}
             </>
           ) : <p role="status" className="mt-3 text-sm text-slate-600"><Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />Oturum kontrol ediliyor…</p>}
+        </section>
+      </main>
+    );
+  }
+
+  if (activeAccess?.access?.role === 'student') {
+    return <StudentProgressView key={googleUser.uid + ':' + activeAccess.access.studentId}
+      studentId={activeAccess.access.studentId} onSignOut={() => void cloud.signOutFromCloud()} />;
+  }
+
+  if (activeAccess?.access?.role !== 'teacher') {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-8">
+        <section className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm" aria-labelledby="access-title">
+          <h1 id="access-title" className="text-xl font-bold text-slate-900">LGS Deneme Analiz</h1>
+          <p role={activeAccess ? 'alert' : 'status'} className="mt-3 text-sm text-slate-700">
+            {!activeAccess ? 'Hesap erişimi kontrol ediliyor…' : activeAccess.access === null
+              ? 'Hesap erişimi doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.'
+              : 'Bu Google hesabı henüz eşleştirilmemiş. Öğretmeninizden öğrenci kartınızda bu hesabı tanımlamasını isteyin.'}
+          </p>
+          {activeAccess && <div className="mt-4 flex justify-center gap-2">
+            <button type="button" onClick={() => { setAccessResult(undefined); setAccessAttempt(attempt => attempt + 1); }}
+              className="min-h-11 rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white">Yeniden Dene</button>
+            <button type="button" onClick={() => void cloud.signOutFromCloud()}
+              className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold">Çıkış Yap</button>
+          </div>}
         </section>
       </main>
     );
@@ -333,13 +376,16 @@ export default function App() {
         )}
 
         {activeTab === 'students' && selectedStudent ? (
-          <StudentDetailView
-            student={selectedStudent}
-            nextExamOrder={nextExamOrder}
-            onBack={() => setSelectedStudentId(null)}
-            onAddManualExam={handleAddManualExam}
-            onOpenUpload={() => setIsUploadOpen(true)}
-          />
+          <>
+            {activeAccess.access.canLinkStudents && <StudentAccessControl key={selectedStudent.id} student={selectedStudent} />}
+            <StudentDetailView
+              student={selectedStudent}
+              nextExamOrder={nextExamOrder}
+              onBack={() => setSelectedStudentId(null)}
+              onAddManualExam={handleAddManualExam}
+              onOpenUpload={() => setIsUploadOpen(true)}
+            />
+          </>
         ) : activeTab === 'students' ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-2">
