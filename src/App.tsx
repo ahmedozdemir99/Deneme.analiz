@@ -387,7 +387,7 @@ export default function App() {
 
         {activeTab === 'students' && selectedStudent ? (
           <>
-            {role === 'admin' && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} directoryAdminUid={canManageAccounts ? googleUser.uid : undefined} />}
+            {canManageAccounts && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} directoryAdminUid={googleUser.uid} />}
             <StudentDetailView
               student={selectedStudent}
               nextExamOrder={nextExamOrder}

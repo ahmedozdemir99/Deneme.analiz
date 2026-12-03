@@ -55,7 +55,7 @@ export function StudentPortal({ uid, onRefresh, onSignOut }: { uid: string; onRe
   );
 }
 
-export function StudentLinkControl({ student, directoryAdminUid }: { student: StudentProfile; directoryAdminUid?: string }) {
+export function StudentLinkControl({ student, directoryAdminUid }: { student: StudentProfile; directoryAdminUid: string }) {
   const [uid, setUid] = useState('');
   const [accounts, setAccounts] = useState<DenemeAccount[] | null>(null);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
@@ -63,14 +63,12 @@ export function StudentLinkControl({ student, directoryAdminUid }: { student: St
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState('');
   const accountId = uid.trim();
-  const valid = /^[A-Za-z0-9_-]{1,128}$/.test(accountId);
   const selectedAccount = accounts?.find((account) => account.uid === accountId);
   const search = query.trim().toLocaleLowerCase('tr');
   const filteredAccounts = accounts?.filter((account) => account.displayName.toLocaleLowerCase('tr').includes(search) ||
     account.email.toLowerCase().includes(query.trim().toLowerCase()) || account.uid.includes(query.trim()));
 
   const loadAccounts = async () => {
-    if (!directoryAdminUid) return;
     setLoadingAccounts(true);
     setNotice('');
     try {
@@ -84,8 +82,8 @@ export function StudentLinkControl({ student, directoryAdminUid }: { student: St
   };
 
   const changeLink = async (remove: boolean) => {
-    if (!valid || working) return;
-    const accountLabel = selectedAccount?.email || accountId;
+    if (!selectedAccount || working) return;
+    const accountLabel = selectedAccount.email || selectedAccount.displayName;
     if (!window.confirm(remove
       ? `${accountLabel} hesabının ${student.name} adlı öğrencinin sonuçlarına erişimi kaldırılsın mı?`
       : `${accountLabel} hesabına ${student.name} (${student.numara}) adlı öğrencinin sonuçlarını görme yetkisi verilsin mi?`)) return;
@@ -105,7 +103,7 @@ export function StudentLinkControl({ student, directoryAdminUid }: { student: St
   return (
     <section className="mb-5 space-y-3 rounded-xl border bg-white p-4">
       <h2 className="text-sm font-semibold">Öğrenci erişimi</h2>
-      {directoryAdminUid && !accounts && (
+      {!accounts && (
         <button type="button" onClick={() => void loadAccounts()} disabled={loadingAccounts || working}
           className="min-h-10 rounded-lg border px-3 text-sm font-medium disabled:opacity-50">
           {loadingAccounts ? 'Hesaplar yükleniyor…' : 'Google hesabı bul'}
@@ -118,26 +116,21 @@ export function StudentLinkControl({ student, directoryAdminUid }: { student: St
             className="mt-1 block min-h-10 w-full rounded-lg border px-3" />
         </label>
       )}
-      <div className="flex flex-wrap items-end gap-2">
-        {filteredAccounts ? (
+      {filteredAccounts && (
+        <div className="flex flex-wrap items-end gap-2">
           <label className="flex w-full min-w-0 max-w-md flex-col gap-1 text-sm">
             Google hesabı
             <select value={uid} onChange={(event) => setUid(event.target.value)} className="min-h-10 rounded-lg border px-3">
               <option value="">{filteredAccounts.length ? 'Hesap seçin' : 'Hesap bulunamadı'}</option>
               {filteredAccounts.map((account) => (
-                <option key={account.uid} value={account.uid}>{account.displayName} ({account.email || account.uid})</option>
+                <option key={account.uid} value={account.uid}>{account.email ? `${account.displayName} (${account.email})` : account.displayName}</option>
               ))}
             </select>
           </label>
-        ) : (
-          <label className="flex min-w-48 flex-col gap-1 text-sm">
-            Hesap kodu (varsa)
-            <input value={uid} onChange={(event) => setUid(event.target.value)} className="rounded-lg border px-3 py-2" />
-          </label>
-        )}
-        <button type="button" disabled={!valid || working} onClick={() => void changeLink(false)} className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Eşleştir</button>
-        <button type="button" disabled={!valid || working} onClick={() => void changeLink(true)} className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50">Erişimi kaldır</button>
-      </div>
+          <button type="button" disabled={!selectedAccount || working} onClick={() => void changeLink(false)} className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Eşleştir</button>
+          <button type="button" disabled={!selectedAccount || working} onClick={() => void changeLink(true)} className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50">Erişimi kaldır</button>
+        </div>
+      )}
       {notice && <p role="status" className="text-sm">{notice}</p>}
     </section>
   );
