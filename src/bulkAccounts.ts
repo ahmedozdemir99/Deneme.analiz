@@ -10,8 +10,19 @@ type PreviewRow = { line: number; email: string; role: string; number: string; n
 const imports = () => collection(sharedDb, 'denemeAccountImports');
 const normalize = (value: string) => value.trim().toLocaleLowerCase('tr');
 
+function decodeCsv(data: ArrayBuffer) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(data);
+  } catch {
+    return new TextDecoder('windows-1254').decode(data);
+  }
+}
+
 export async function previewAccountFile(file: File): Promise<{ rows: PreviewRow[]; available: boolean }> {
-  const workbook = read(await file.arrayBuffer(), { type: 'array', raw: true });
+  const data = await file.arrayBuffer();
+  const workbook = /\.csv$/i.test(file.name)
+    ? read(decodeCsv(data), { type: 'string', raw: true })
+    : read(data, { type: 'array', raw: true });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const values = sheet ? utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: '', blankrows: true }) : [];
   const headers = (values.shift() ?? []).map(normalize);
