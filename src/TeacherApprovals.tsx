@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { changeDenemeAccountRole, listDenemeAccounts, type DenemeAccount } from './studentAccess';
+import { BulkAccountImport } from './BulkAccountImport';
+import { changeDenemeAccountRole, hideApprovalAccount, listDenemeAccounts, listHiddenApprovalAccounts, type DenemeAccount } from './studentAccess';
 
 type AccountList = { status: 'loading' | 'error' } | { status: 'ready'; accounts: DenemeAccount[] };
 
@@ -12,7 +13,8 @@ export function TeacherApprovals({ adminUid }: { adminUid: string }) {
   const reload = useCallback(async () => {
     setList({ status: 'loading' });
     try {
-      setList({ status: 'ready', accounts: await listDenemeAccounts(adminUid) });
+      const [accounts, hidden] = await Promise.all([listDenemeAccounts(adminUid), listHiddenApprovalAccounts(adminUid)]);
+      setList({ status: 'ready', accounts: accounts.filter((account) => !hidden.has(account.uid)) });
     } catch {
       setList({ status: 'error' });
     }
@@ -45,6 +47,23 @@ export function TeacherApprovals({ adminUid }: { adminUid: string }) {
     }
   };
 
+  const removeAccount = async (account: DenemeAccount) => {
+    if (!window.confirm(`${account.displayName}${account.email ? ` (${account.email})` : ''} Öğretmen Onayları listesinden kaldırılsın mı? Hesap ve erişim yetkileri korunur.`)) return;
+    setBusy(account.uid);
+    setMessage(null);
+    try {
+      const persistence = await hideApprovalAccount(adminUid, account.uid);
+      setList((current) => current.status === 'ready' ? {
+        status: 'ready', accounts: current.accounts.filter((entry) => entry.uid !== account.uid),
+      } : current);
+      setMessage({ text: persistence === 'device' ? 'Hesap bu cihazdaki onay listesinden kaldırıldı.' : 'Hesap onay listesinden kaldırıldı.' });
+    } catch {
+      setMessage({ error: true, text: 'Hesap listeden kaldırılamadı.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const query = search.trim();
   const filtered = list.status === 'ready' ? list.accounts.filter((account) =>
     account.displayName.toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')) ||
@@ -60,8 +79,9 @@ export function TeacherApprovals({ adminUid }: { adminUid: string }) {
         <button type="button" onClick={() => { setMessage(null); void reload(); }} disabled={list.status === 'loading' || busy !== null}
           className="min-h-10 rounded-lg border px-3 text-sm disabled:opacity-50">Listeyi yenile</button>
       </div>
+      <BulkAccountImport />
       <label className="block max-w-md text-sm font-medium">
-        Ad, e-posta veya hesap koduyla ara
+        Ad veya e-posta ile ara
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
           className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3" />
       </label>
@@ -77,10 +97,16 @@ export function TeacherApprovals({ adminUid }: { adminUid: string }) {
               <p className="text-slate-600">{account.email || account.uid}</p>
               <p className="text-slate-600">{account.role === 'teacher' ? 'Öğretmen' : 'Öğrenci'}</p>
             </div>
-            <button type="button" disabled={busy !== null} onClick={() => void changeRole(account)}
-              className="min-h-11 w-full rounded-lg border border-blue-200 px-3 py-2 text-center text-sm font-semibold text-blue-800 disabled:opacity-50">
-              {busy === account.uid ? 'Kaydediliyor…' : account.role === 'teacher' ? 'Öğrenciye çevir' : 'Öğretmen olarak onayla'}
-            </button>
+            <div className="grid gap-2">
+              <button type="button" disabled={busy !== null} onClick={() => void changeRole(account)}
+                className="min-h-11 w-full rounded-lg border border-blue-200 px-3 py-2 text-center text-sm font-semibold text-blue-800 disabled:opacity-50">
+                {busy === account.uid ? 'İşlem sürüyor…' : account.role === 'teacher' ? 'Öğrenciye çevir' : 'Öğretmen olarak onayla'}
+              </button>
+              <button type="button" disabled={busy !== null} onClick={() => void removeAccount(account)}
+                className="min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-700 disabled:opacity-50">
+                Listeden kaldır
+              </button>
+            </div>
           </li>
         ))}
       </ul>

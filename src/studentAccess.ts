@@ -1,4 +1,5 @@
 import type { User } from 'firebase/auth';
+import { FirebaseError } from 'firebase/app';
 import { collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
 import { sharedDb } from './firebase';
 import type { StudentProfile } from './types/exam';
@@ -7,7 +8,13 @@ import { sanitizeFirestoreId } from './utils/cloudBackup';
 const archiveId = 'bilge_ortak_arsiv';
 export const administratorEmail = 'ahmedkadiri99@gmail.com';
 
-type AccountRole = 'student' | 'teacher';
+export type AccountRole = 'student' | 'teacher';
+
+type AccountImportDetails = { role: 'teacher' } | {
+  role: 'student'; studentId: string; studentNumber: string; studentName: string;
+};
+
+export type AccountImport = { email: string } & AccountImportDetails;
 
 type DenemeAccess = { role: 'admin' } | { role: AccountRole; profileRole: AccountRole };
 
@@ -32,6 +39,14 @@ function studentDocument(id: string) {
 
 function linkDocument(uid: string) {
   return doc(sharedDb, 'denemeStudentLinks', uid);
+}
+
+function importDocument(email: string) {
+  return doc(sharedDb, 'denemeAccountImports', email);
+}
+
+function isPermissionDenied(error: unknown) {
+  return error instanceof FirebaseError && error.code === 'permission-denied';
 }
 
 export async function readDenemeAccess(user: User): Promise<DenemeAccess> {
@@ -63,23 +78,93 @@ async function registerAccount(user: User): Promise<AccountRole> {
   const email = user.email ?? '';
   const name = user.displayName?.trim().slice(0, 100) ?? '';
 
-  return runTransaction(sharedDb, async (transaction) => {
+  const normalizedEmail = email.toLowerCase();
+  const pendingRef = normalizedEmail && !normalizedEmail.includes('/') ? importDocument(normalizedEmail) : null;
+  let hasPendingImport = false;
+  if (pendingRef) {
+    try {
+      hasPendingImport = (await getDocFromServer(pendingRef)).exists();
+    } catch (error) {
+      if (!isPermissionDenied(error)) throw error;
+    }
+  }
+
+  const saveProfile = (withImport: boolean) => runTransaction(sharedDb, async (transaction) => {
     const profile = await transaction.get(profileRef);
     const contact = await transaction.get(contactRef);
+    const pending = withImport && pendingRef ? await transaction.get(pendingRef) : null;
+    const imported = pending?.data() as AccountImportDetails | undefined;
+    const currentRole = profile.data()?.role;
+    const role = currentRole === 'admin' ? 'admin' : imported?.role ?? currentRole ?? 'student';
     if (!profile.exists()) {
       transaction.set(profileRef, {
         uid: user.uid,
         displayName: name.length >= 2 ? name : 'Google kullanıcısı',
-        role: 'student',
+        role,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } else if (role !== currentRole) {
+      transaction.update(profileRef, { role, updatedAt: serverTimestamp() });
     }
     if (email.length >= 3 && email.length <= 160 && contact.data()?.email !== email) {
       transaction.set(contactRef, { ownerId: user.uid, email, updatedAt: serverTimestamp() });
     }
-    return profile.data()?.role === 'teacher' ? 'teacher' : 'student';
+    if (imported && pending && currentRole !== 'admin') {
+      if (imported.role === 'student') {
+        const { studentId, studentNumber, studentName } = imported;
+        transaction.set(linkDocument(user.uid), { studentId, studentNumber, studentName });
+      }
+      transaction.delete(pending.ref);
+    }
+    return role === 'teacher' ? 'teacher' : 'student';
   });
+  try {
+    return await saveProfile(hasPendingImport);
+  } catch (error) {
+    if (!hasPendingImport || !isPermissionDenied(error)) throw error;
+    return saveProfile(false);
+  }
+}
+
+const hiddenListKey = (adminUid: string) => `deneme:hidden-approval-accounts:${adminUid}`;
+const hiddenAccountRef = (uid: string) => doc(sharedDb, 'denemeHiddenApprovalAccounts', uid);
+
+function readLocalHiddenAccounts(adminUid: string): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(hiddenListKey(adminUid)) ?? '[]');
+    return Array.isArray(value) ? value.filter((uid) => typeof uid === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listHiddenApprovalAccounts(adminUid: string): Promise<Set<string>> {
+  const localIds = readLocalHiddenAccounts(adminUid);
+  try {
+    const snapshot = await getDocsFromServer(collection(sharedDb, 'denemeHiddenApprovalAccounts'));
+    await Promise.all(localIds.map((uid) => setDoc(hiddenAccountRef(uid), { hiddenAt: serverTimestamp() })));
+    if (localIds.length) {
+      const synced = new Set(localIds);
+      const pending = readLocalHiddenAccounts(adminUid).filter((uid) => !synced.has(uid));
+      localStorage.setItem(hiddenListKey(adminUid), JSON.stringify(pending));
+    }
+    return new Set([...snapshot.docs.map((entry) => entry.id), ...localIds]);
+  } catch (error) {
+    if (!isPermissionDenied(error)) throw error;
+    return new Set(localIds);
+  }
+}
+
+export async function hideApprovalAccount(adminUid: string, uid: string): Promise<'cloud' | 'device'> {
+  try {
+    await setDoc(hiddenAccountRef(uid), { hiddenAt: serverTimestamp() });
+    return 'cloud';
+  } catch (error) {
+    if (!isPermissionDenied(error)) throw error;
+    localStorage.setItem(hiddenListKey(adminUid), JSON.stringify([...new Set([...readLocalHiddenAccounts(adminUid), uid])]));
+    return 'device';
+  }
 }
 
 export async function listDenemeAccounts(adminUid: string): Promise<DenemeAccount[]> {
