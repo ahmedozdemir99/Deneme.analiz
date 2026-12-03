@@ -12,6 +12,7 @@ import {
   Loader2,
   X,
   Trophy,
+  ShieldCheck,
 } from 'lucide-react';
 import { ExamArchiveState, ParsedExamBundle, StudentExamRecord } from './types/exam';
 import { buildAnalysisState } from './utils/analytics';
@@ -35,18 +36,19 @@ import { CloudBackupControl } from './components/CloudBackupControl';
 import { LeaderboardView } from './components/LeaderboardView';
 import { useCloudBackup } from './hooks/useCloudBackup';
 import { StudentLinkControl, StudentPortal } from './StudentPortal';
-import { readDenemeRole } from './studentAccess';
+import { TeacherApprovals } from './components/TeacherApprovals';
+import { administratorEmail, readDenemeRole } from './studentAccess';
 
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
 
 type AccountRole = Awaited<ReturnType<typeof readDenemeRole>>;
-type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch';
+type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch' | 'approvals';
 
 export default function App() {
   const [archive, setArchive] = useState<ExamArchiveState>(() => {
     return loadArchiveState() ?? EMPTY_ARCHIVE_STATE;
   });
-  const [activeTab, setActiveTab] = useState<NavTab>('students');
+  const [requestedTab, setActiveTab] = useState<NavTab>('students');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [scan, setScan] = useState({ loaded: false, open: false });
@@ -71,6 +73,14 @@ export default function App() {
     ? user : null;
   const [access, setAccess] = useState<{ uid: string; role: AccountRole | 'error' } | null>(null);
   const [accessRevision, setAccessRevision] = useState(0);
+  const role = googleUser && access?.uid === googleUser.uid ? access.role : undefined;
+  const canManageAccounts = role === 'admin' && googleUser?.email === administratorEmail;
+  const activeTab = requestedTab === 'approvals' && !canManageAccounts ? 'students' : requestedTab;
+
+  const refreshAccess = () => {
+    setAccess(null);
+    setAccessRevision((value) => value + 1);
+  };
 
   useEffect(() => {
     setAccess(null);
@@ -190,6 +200,9 @@ export default function App() {
     { id: 'branch', label: 'Branş Analizi', icon: <GraduationCap className="h-4 w-4" /> },
     { id: 'weaknesses', label: 'Eksik Analizi', icon: <AlertCircle className="h-4 w-4" /> },
   ];
+  if (canManageAccounts) {
+    navItems.push({ id: 'approvals', label: 'Öğretmen Onayları', icon: <ShieldCheck className="h-4 w-4" /> });
+  }
 
   if (!cloud.authReady || !googleUser) {
     return (
@@ -218,17 +231,13 @@ export default function App() {
     );
   }
 
-  const role = access?.uid === googleUser.uid ? access.role : undefined;
   if (!role || role === 'error') {
     return (
       <main className="mx-auto mt-12 max-w-sm space-y-4 rounded-xl border bg-white p-5 text-sm">
         {role === 'error' ? (
           <>
             <p role="alert">Hesap yetkisi doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.</p>
-            <button type="button" onClick={() => {
-              setAccess(null);
-              setAccessRevision((value) => value + 1);
-            }} className="mr-3 rounded-lg border px-3 py-2">Yeniden dene</button>
+            <button type="button" onClick={refreshAccess} className="mr-3 rounded-lg border px-3 py-2">Yeniden dene</button>
             <button type="button" onClick={() => void cloud.signOutFromCloud()} className="rounded-lg border px-3 py-2">Çıkış yap</button>
           </>
         ) : <p role="status">Hesap yetkisi kontrol ediliyor…</p>}
@@ -236,7 +245,7 @@ export default function App() {
     );
   }
   if (role === 'student') {
-    return <StudentPortal key={googleUser.uid} uid={googleUser.uid} onSignOut={() => void cloud.signOutFromCloud()} />;
+    return <StudentPortal key={googleUser.uid} uid={googleUser.uid} onRefresh={refreshAccess} onSignOut={() => void cloud.signOutFromCloud()} />;
   }
 
   const schoolLabel = archive.exams[0]?.schoolName;
@@ -321,7 +330,7 @@ export default function App() {
         </div>
 
         {/* Mobile navigation row */}
-        <div className="mx-auto grid max-w-7xl grid-cols-3 sm:grid-cols-6 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 xl:hidden">
+        <div className={`mx-auto grid max-w-7xl grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 xl:hidden ${canManageAccounts ? 'sm:grid-cols-4' : 'sm:grid-cols-6'}`}>
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -397,6 +406,8 @@ export default function App() {
               onOpenUpload={() => setIsUploadOpen(true)}
             />
           </div>
+        ) : activeTab === 'approvals' && canManageAccounts ? (
+          <TeacherApprovals key={googleUser.uid} adminUid={googleUser.uid} />
         ) : activeTab === 'leaderboard' ? (
           <LeaderboardView
             state={analysis}

@@ -1,12 +1,28 @@
-import { FirebaseError } from 'firebase/app';
 import type { User } from 'firebase/auth';
-import { doc, getDocFromServer, runTransaction, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
 import { sharedDb } from './firebase';
 import type { StudentProfile } from './types/exam';
 import { sanitizeFirestoreId } from './utils/cloudBackup';
 
 const archiveId = 'bilge_ortak_arsiv';
-const administratorEmail = 'ahmedkadiri99@gmail.com';
+export const administratorEmail = 'ahmedkadiri99@gmail.com';
+
+type AccountRole = 'student' | 'teacher';
+
+export type DenemeAccount = {
+  uid: string;
+  displayName: string;
+  email: string;
+  role: AccountRole;
+};
+
+function accountDocument(uid: string) {
+  return doc(sharedDb, 'users', uid);
+}
+
+function contactDocument(uid: string) {
+  return doc(sharedDb, 'users', uid, 'private', 'contact');
+}
 
 function studentDocument(id: string) {
   return doc(sharedDb, 'denemeArchives', archiveId, 'students', id);
@@ -17,24 +33,77 @@ function linkDocument(uid: string) {
 }
 
 export async function readDenemeRole(user: User): Promise<'admin' | 'teacher' | 'student'> {
-  try {
-    const config = await getDocFromServer(doc(sharedDb, 'denemeAccessConfig', 'studentPortal'));
-    if (config.data()?.enabled !== true) return 'teacher';
-  } catch (error) {
-    // The previous deployed rules do not expose the rollout document.
-    if (!(error instanceof FirebaseError) || error.code !== 'permission-denied') throw error;
-    await getDocFromServer(doc(sharedDb, 'denemeArchives', archiveId));
-    return 'teacher';
+  const config = await getDocFromServer(doc(sharedDb, 'denemeAccessConfig', 'studentPortal'));
+  if (config.data()?.enabled !== true) {
+    throw new Error('Öğrenci portalı bulutta etkin değil.');
   }
 
   if (user.email === administratorEmail) return 'admin';
   const [profile, admin, legacy] = await Promise.all([
-    getDocFromServer(doc(sharedDb, 'users', user.uid)),
+    registerAccount(user),
     getDocFromServer(doc(sharedDb, 'admins', user.uid)),
     getDocFromServer(doc(sharedDb, 'denemeLegacyTeachers', user.uid)),
   ]);
   if (admin.exists()) return 'admin';
-  return profile.data()?.role === 'teacher' || legacy.exists() ? 'teacher' : 'student';
+  return profile === 'teacher' || legacy.exists() ? 'teacher' : 'student';
+}
+
+async function registerAccount(user: User): Promise<AccountRole> {
+  const profileRef = accountDocument(user.uid);
+  const contactRef = contactDocument(user.uid);
+  const email = user.email ?? '';
+  const name = user.displayName?.trim().slice(0, 100) ?? '';
+
+  return runTransaction(sharedDb, async (transaction) => {
+    const profile = await transaction.get(profileRef);
+    const contact = await transaction.get(contactRef);
+    if (!profile.exists()) {
+      transaction.set(profileRef, {
+        uid: user.uid,
+        displayName: name.length >= 2 ? name : 'Google kullanıcısı',
+        role: 'student',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (email.length >= 3 && email.length <= 160 && contact.data()?.email !== email) {
+      transaction.set(contactRef, { ownerId: user.uid, email, updatedAt: serverTimestamp() });
+    }
+    return profile.data()?.role === 'teacher' ? 'teacher' : 'student';
+  });
+}
+
+export async function listDenemeAccounts(adminUid: string): Promise<DenemeAccount[]> {
+  const snapshot = await getDocsFromServer(collection(sharedDb, 'users'));
+  const accounts = snapshot.docs.filter((entry) =>
+    entry.id !== adminUid && ['student', 'teacher'].includes(entry.data().role));
+  const contacts = await Promise.all(accounts.map((entry) => getDocFromServer(contactDocument(entry.id))));
+
+  return accounts.map((entry, index): DenemeAccount => ({
+    uid: entry.id,
+    displayName: entry.data().displayName,
+    email: contacts[index].data()?.email ?? '',
+    role: entry.data().role,
+  })).sort((left, right) => left.displayName.localeCompare(right.displayName, 'tr'));
+}
+
+export async function changeDenemeAccountRole(account: DenemeAccount, role: AccountRole) {
+  await runTransaction(sharedDb, async (transaction) => {
+    const profile = await transaction.get(accountDocument(account.uid));
+    const administrator = await transaction.get(doc(sharedDb, 'admins', account.uid));
+    const contact = await transaction.get(contactDocument(account.uid));
+    if (administrator.exists() || contact.data()?.email === administratorEmail) {
+      throw new Error('Yönetici hesabının rolü buradan değiştirilemez.');
+    }
+    if (profile.data()?.role !== account.role || (contact.data()?.email ?? '') !== account.email) {
+      throw new Error('Hesap bilgileri değişti. Listeyi yenileyip tekrar deneyin.');
+    }
+    if (role === 'student') {
+      const legacy = await transaction.get(doc(sharedDb, 'denemeLegacyTeachers', account.uid));
+      if (legacy.exists()) throw new Error('Bu hesabın eski arşivden gelen öğretmen yetkisi var.');
+    }
+    transaction.update(profile.ref, { role, updatedAt: serverTimestamp() });
+  });
 }
 
 export async function readStudentResults(uid: string): Promise<StudentProfile | null> {

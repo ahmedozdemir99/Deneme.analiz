@@ -4,10 +4,9 @@ import { linkDenemeStudent, readStudentResults, unlinkDenemeStudent } from './st
 import type { StudentProfile } from './types/exam';
 import { getSortedExams } from './utils/analytics';
 
-export function StudentPortal({ uid, onSignOut }: { uid: string; onSignOut: () => void }) {
+export function StudentPortal({ uid, onRefresh, onSignOut }: { uid: string; onRefresh: () => void; onSignOut: () => void }) {
   const [student, setStudent] = useState<StudentProfile | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -20,13 +19,16 @@ export function StudentPortal({ uid, onSignOut }: { uid: string; onSignOut: () =
       () => { if (active) setStatus('error'); },
     );
     return () => { active = false; };
-  }, [uid, revision]);
+  }, [uid]);
 
   return (
     <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-bold text-slate-900">Deneme Sonuçlarım</h1>
-        <button type="button" onClick={onSignOut} className="rounded-lg border px-4 py-2 text-sm font-medium">Çıkış yap</button>
+        <div className="flex gap-2">
+          <button type="button" onClick={onRefresh} disabled={status === 'loading'} className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-50">Yenile</button>
+          <button type="button" onClick={onSignOut} className="rounded-lg border px-4 py-2 text-sm font-medium">Çıkış yap</button>
+        </div>
       </header>
       {status === 'ready' && student && getSortedExams(student).length > 0 ? (
         <>
@@ -50,12 +52,6 @@ export function StudentPortal({ uid, onSignOut }: { uid: string; onSignOut: () =
               <p>Sonuçlarınızı görmek için okul yöneticinizin Google hesabınızı öğrenci kaydınızla eşleştirmesi gerekiyor.</p>
               <p className="break-all">Hesap kodunuz <code className="rounded bg-slate-100 px-1.5 py-1">{uid}</code></p>
             </>
-          )}
-          {status !== 'loading' && (
-            <button type="button" className="rounded-lg border px-3 py-2 font-medium" onClick={() => {
-              setStatus('loading');
-              setRevision((value) => value + 1);
-            }}>Yenile</button>
           )}
         </section>
       )}
