@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-denemetakipasist-6e57d3a4-0182-4b84-82e8-b3e61d62525d",
+      "rules": "firestore.rules"
+    }
+  ]
+}

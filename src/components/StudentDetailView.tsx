@@ -56,21 +56,40 @@ import { ManualExamModal } from './ManualExamModal';
 import { ChartKind, ChartTypeSelector, VIVID_PALETTE } from './ChartTypeSelector';
 import { exportStudentToExcel } from '../utils/excelHandler';
 
-interface StudentDetailViewProps {
+const rankScopes = [
+  ['sinif', 'Sınıf'],
+  ['okul', 'Okul'],
+  ['ilce', 'İlçe'],
+  ['il', 'İl'],
+  ['genel', 'Genel'],
+] as const;
+
+function describeExamRanks({ dereceler, katilimlar }: StudentExamRecord) {
+  const ranks = rankScopes.flatMap(([scope, label]) => {
+    const rank = dereceler[scope];
+    const total = katilimlar?.[scope];
+    return rank ? [total ? `${label}: ${rank}/${total}` : `${label}: ${rank}`] : [];
+  });
+  if (dereceler.yuzdelik !== undefined) ranks.push(`Yüzdelik: %${formatTrNumber(dereceler.yuzdelik, 2)}`);
+  return ranks.join(' · ');
+}
+
+type StudentDetailViewProps = {
   student: StudentProfile;
+} & ({
   nextExamOrder: number;
   onBack: () => void;
   onAddManualExam: (studentId: string, record: StudentExamRecord) => void;
   onOpenUpload: () => void;
-}
+} | {
+  nextExamOrder?: never;
+  onBack?: never;
+  onAddManualExam?: never;
+  onOpenUpload?: never;
+});
 
-export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
-  student,
-  nextExamOrder,
-  onBack,
-  onAddManualExam,
-  onOpenUpload,
-}) => {
+export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
+  const { student } = props;
   const sortedExams = useMemo(() => getSortedExams(student), [student]);
   const summary = useMemo(() => getStudentProgressSummary(student), [student]);
   const diagnostics = useMemo(() => buildStudentSubjectDiagnostics(student), [student]);
@@ -127,6 +146,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
   if (!summary || !compareTarget) return null;
 
   const { latest, previous, lgsDeltaPrev, netDeltaPrev, examCount } = summary;
+  const latestRanks = describeExamRanks(latest);
 
   // Chart 1 data: Multi-exam progression (Net, LGS, and all 6 subjects)
   const progressionData = sortedExams.map((ex, idx) => ({
@@ -221,10 +241,10 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Action & Breadcrumb Row */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+      {props.onBack && <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
-          onClick={onBack}
+          onClick={props.onBack}
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -265,7 +285,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
             Yazdır
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* Student Identity & Summary KPI Strip */}
       <section className="rounded-xl border border-slate-200 bg-white p-6">
@@ -278,28 +298,8 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
               Şube: {student.sinif} · Okul No: {student.numara} · Toplam {examCount} Deneme Kaydı ·
               Son Sınav: {latest.examName}
             </p>
-            {(latest.dereceler.sinif || latest.dereceler.okul || latest.dereceler.genel) && (
-              <p className="mt-2 font-mono text-xs text-slate-600 tabular-nums">
-                Dereceler —{' '}
-                {latest.dereceler.sinif
-                  ? `Sınıf: ${latest.dereceler.sinif}/${latest.katilimlar?.sinif ?? '?'}`
-                  : ''}
-                {latest.dereceler.okul
-                  ? ` · Okul: ${latest.dereceler.okul}/${latest.katilimlar?.okul ?? '?'}`
-                  : ''}
-                {latest.dereceler.ilce
-                  ? ` · İlçe: ${latest.dereceler.ilce}/${latest.katilimlar?.ilce ?? '?'}`
-                  : ''}
-                {latest.dereceler.il
-                  ? ` · İl: ${latest.dereceler.il}/${latest.katilimlar?.il ?? '?'}`
-                  : ''}
-                {latest.dereceler.genel
-                  ? ` · Genel: ${latest.dereceler.genel}/${latest.katilimlar?.genel ?? '?'}`
-                  : ''}
-                {latest.dereceler.yuzdelik !== undefined
-                  ? ` (Yüzdelik: %${formatTrNumber(latest.dereceler.yuzdelik, 2)})`
-                  : ''}
-              </p>
+            {latestRanks && (
+              <p className="mt-2 text-sm text-slate-600 tabular-nums">Sıralama · {latestRanks}</p>
             )}
           </div>
 
@@ -448,7 +448,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
                 </select>
               </label>
             </div>
-          ) : (
+          ) : props.onOpenUpload && (
             <div className="no-print flex items-center gap-2">
               <button
                 type="button"
@@ -459,7 +459,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onOpenUpload}
+                onClick={props.onOpenUpload}
                 className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
               >
                 2. Deneme PDF Yükle
@@ -710,7 +710,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
       </section>
 
       {/* Row-by-Row Deneme Arşivi Table */}
-      <section className="rounded-xl border border-slate-200 bg-white">
+      <section id="deneme-gecmisi" className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -820,8 +820,8 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
                         <div className="font-semibold text-slate-900">{ex.examName}</div>
                         <div className="font-mono text-[11px] text-slate-400">
                           {ex.examDate}
-                          {ex.dereceler.okul ? ` · Okul #${ex.dereceler.okul}` : ''}
                         </div>
+                        <div className="max-w-52 text-[11px] text-slate-600">{describeExamRanks(ex)}</div>
                       </td>
                       {SUBJECT_LIST.map((s) => {
                         const sc = ex.subjects[s.key];
@@ -986,6 +986,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
                       <td className="px-4 py-2.5 font-sans">
                         <div className="font-semibold text-slate-900">{ex.examName}</div>
                         <div className="font-mono text-[11px] text-slate-400">{ex.examDate}</div>
+                        <div className="max-w-52 text-[11px] text-slate-600">{describeExamRanks(ex)}</div>
                       </td>
                       {SUBJECT_LIST.map((s) => {
                         const sc = ex.subjects[s.key];
@@ -1037,7 +1038,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
       </section>
 
       {/* Colorful Comparison Charts Grid with Selectable Chart Types */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div id="ilerleme-grafikleri" className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Chart 1: Progression / Benchmark */}
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="mb-4 flex flex-col gap-2.5">
@@ -1668,7 +1669,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
       </section>
 
       {/* Diagnostics: Eksikler ve Geliştirme Gereken Yerler */}
-      <section className="rounded-xl border border-slate-200 bg-white">
+      <section id="ders-eksikleri" className="rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-5 py-4">
           <h2 className="text-base font-bold text-slate-900">
             Eksikler ve Geliştirme Gereken Yerler — Ders Bazlı Teşhis
@@ -1858,13 +1859,13 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = ({
         )}
       </section>
 
-      <ManualExamModal
+      {props.onAddManualExam && <ManualExamModal
         student={student}
-        nextExamOrder={nextExamOrder}
+        nextExamOrder={props.nextExamOrder}
         isOpen={isManualOpen}
         onClose={() => setIsManualOpen(false)}
-        onSave={(rec) => onAddManualExam(student.id, rec)}
-      />
+        onSave={props.onAddManualExam.bind(null, student.id)}
+      />}
     </div>
   );
 };
