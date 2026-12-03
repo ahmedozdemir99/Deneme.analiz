@@ -1,3 +1,4 @@
+import { FirebaseError } from 'firebase/app';
 import type { User } from 'firebase/auth';
 import { doc, getDocFromServer, runTransaction, setDoc } from 'firebase/firestore';
 import { sharedDb } from './firebase';
@@ -16,6 +17,16 @@ function linkDocument(uid: string) {
 }
 
 export async function readDenemeRole(user: User): Promise<'admin' | 'teacher' | 'student'> {
+  try {
+    const config = await getDocFromServer(doc(sharedDb, 'denemeAccessConfig', 'studentPortal'));
+    if (config.data()?.enabled !== true) return 'teacher';
+  } catch (error) {
+    // The previous deployed rules do not expose the rollout document.
+    if (!(error instanceof FirebaseError) || error.code !== 'permission-denied') throw error;
+    await getDocFromServer(doc(sharedDb, 'denemeArchives', archiveId));
+    return 'teacher';
+  }
+
   if (user.email === administratorEmail) return 'admin';
   const [profile, admin, legacy] = await Promise.all([
     getDocFromServer(doc(sharedDb, 'users', user.uid)),
