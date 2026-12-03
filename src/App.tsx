@@ -1,6 +1,6 @@
 import type { BranchExam } from './utils/branchHistory';
 import { BranchAnalysisView } from './components/BranchAnalysisView';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileUp,
   ScanLine,
@@ -34,9 +34,12 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { CloudBackupControl } from './components/CloudBackupControl';
 import { LeaderboardView } from './components/LeaderboardView';
 import { useCloudBackup } from './hooks/useCloudBackup';
+import { StudentLinkControl, StudentPortal } from './StudentPortal';
+import { readDenemeRole } from './studentAccess';
 
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
 
+type AccountRole = Awaited<ReturnType<typeof readDenemeRole>>;
 type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch';
 
 export default function App() {
@@ -63,6 +66,22 @@ export default function App() {
 
   const cloud = useCloudBackup(archive, persistAndSet, setBannerMessage);
   const { queueNewExams } = cloud;
+  const user = cloud.user;
+  const googleUser = user?.emailVerified && user.providerData.some(provider => provider.providerId === 'google.com')
+    ? user : null;
+  const [access, setAccess] = useState<{ uid: string; role: AccountRole | 'error' } | null>(null);
+  const [accessRevision, setAccessRevision] = useState(0);
+
+  useEffect(() => {
+    setAccess(null);
+    if (!googleUser) return;
+    let active = true;
+    readDenemeRole(googleUser).then(
+      (role) => { if (active) setAccess({ uid: googleUser.uid, role }); },
+      () => { if (active) setAccess({ uid: googleUser.uid, role: 'error' }); },
+    );
+    return () => { active = false; };
+  }, [googleUser, accessRevision]);
 
   const saveNewExams = useCallback((next: ExamArchiveState) => {
     const previousIds = new Set(archive.exams.map((exam) => exam.id));
@@ -172,9 +191,6 @@ export default function App() {
     { id: 'weaknesses', label: 'Eksik Analizi', icon: <AlertCircle className="h-4 w-4" /> },
   ];
 
-  const googleUser = cloud.user?.emailVerified &&
-    cloud.user.providerData.some(provider => provider.providerId === 'google.com');
-
   if (!cloud.authReady || !googleUser) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-8">
@@ -183,7 +199,7 @@ export default function App() {
           <h1 id="sign-in-title" className="mt-3 text-xl font-bold text-slate-900">LGS Deneme Analiz</h1>
           {cloud.authReady ? (
             <>
-              <p className="mt-2 text-sm text-slate-600">Arşivi açmak için Google hesabınızla giriş yapın.</p>
+              <p className="mt-2 text-sm text-slate-600">Deneme sonuçlarına erişmek için Google hesabınızla giriş yapın.</p>
               <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogle()}
                 className="mt-5 min-h-11 w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
                 {cloud.isSigningIn ? 'Google açılıyor…' : 'Google ile Giriş Yap'}
@@ -200,6 +216,27 @@ export default function App() {
         </section>
       </main>
     );
+  }
+
+  const role = access?.uid === googleUser.uid ? access.role : undefined;
+  if (!role || role === 'error') {
+    return (
+      <main className="mx-auto mt-12 max-w-sm space-y-4 rounded-xl border bg-white p-5 text-sm">
+        {role === 'error' ? (
+          <>
+            <p role="alert">Hesap yetkisi doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.</p>
+            <button type="button" onClick={() => {
+              setAccess(null);
+              setAccessRevision((value) => value + 1);
+            }} className="mr-3 rounded-lg border px-3 py-2">Yeniden dene</button>
+            <button type="button" onClick={() => void cloud.signOutFromCloud()} className="rounded-lg border px-3 py-2">Çıkış yap</button>
+          </>
+        ) : <p role="status">Hesap yetkisi kontrol ediliyor…</p>}
+      </main>
+    );
+  }
+  if (role === 'student') {
+    return <StudentPortal key={googleUser.uid} uid={googleUser.uid} onSignOut={() => void cloud.signOutFromCloud()} />;
   }
 
   const schoolLabel = archive.exams[0]?.schoolName;
@@ -333,13 +370,16 @@ export default function App() {
         )}
 
         {activeTab === 'students' && selectedStudent ? (
-          <StudentDetailView
-            student={selectedStudent}
-            nextExamOrder={nextExamOrder}
-            onBack={() => setSelectedStudentId(null)}
-            onAddManualExam={handleAddManualExam}
-            onOpenUpload={() => setIsUploadOpen(true)}
-          />
+          <>
+            {role === 'admin' && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} />}
+            <StudentDetailView
+              student={selectedStudent}
+              nextExamOrder={nextExamOrder}
+              onBack={() => setSelectedStudentId(null)}
+              onAddManualExam={handleAddManualExam}
+              onOpenUpload={() => setIsUploadOpen(true)}
+            />
+          </>
         ) : activeTab === 'students' ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-2">

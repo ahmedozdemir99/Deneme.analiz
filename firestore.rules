@@ -337,42 +337,6 @@ service cloud.firestore {
       }
     }
 
-    // Shared school archive: verified Google accounts only.
-    function sharedGoogleUser() {
-      return isVerifiedUser() &&
-        request.auth.token.firebase.sign_in_provider == 'google.com';
-    }
-    match /denemeArchives/bilge_ortak_arsiv {
-      allow get: if sharedGoogleUser();
-      allow create, update: if sharedGoogleUser() &&
-        incoming().ownerId == 'bilge_ortak_arsiv' &&
-        incoming().updatedAt == request.time;
-      match /{group}/{id} {
-        allow read: if sharedGoogleUser() && group in ['exams', 'students', 'branches'];
-        allow create, update: if sharedGoogleUser() &&
-          group in ['exams', 'students', 'branches'] &&
-          isValidId(id) && incoming().id == id &&
-          incoming().ownerId == 'bilge_ortak_arsiv' &&
-          incoming().updatedAt == request.time;
-        allow delete: if sharedGoogleUser() && group in ['exams', 'students', 'branches'];
-      }
-      match /versions/{slot} {
-        allow read: if sharedGoogleUser();
-        allow create, update: if sharedGoogleUser() &&
-          slot in ['0','1','2','3','4'] &&
-          incoming().slot == slot && incoming().chunkCount is int &&
-          incoming().chunkCount >= 1 && incoming().chunkCount <= 40;
-        match /chunks/{chunk} {
-          allow read: if sharedGoogleUser();
-          allow create, update: if sharedGoogleUser() &&
-            slot in ['0','1','2','3','4'] &&
-            incoming().keys().hasOnly(['revision','content']) &&
-            incoming().revision is string && incoming().content is string &&
-            incoming().content.size() <= 100000;
-          allow delete: if sharedGoogleUser() && slot in ['0','1','2','3','4'];
-        }
-      }
-    }
-
+    // Shared archive access is served only by the named Bilge Akademi database.
   }
 }
