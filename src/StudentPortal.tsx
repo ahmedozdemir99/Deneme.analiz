@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StudentDetailView } from './components/StudentDetailView';
-import { linkDenemeStudent, readStudentResults, unlinkDenemeStudent } from './studentAccess';
+import { linkDenemeStudent, listDenemeAccounts, readStudentResults, unlinkDenemeStudent, type DenemeAccount } from './studentAccess';
 import type { StudentProfile } from './types/exam';
 import { getSortedExams } from './utils/analytics';
 
@@ -24,12 +24,13 @@ export function StudentPortal({ uid, onRefresh, onSignOut }: { uid: string; onRe
   return (
     <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-bold text-slate-900">Deneme Sonuçlarım</h1>
+        <h1 className="text-xl font-bold text-slate-900">Öğrenci Alanı</h1>
         <div className="flex gap-2">
           <button type="button" onClick={onRefresh} disabled={status === 'loading'} className="rounded-lg border px-4 py-2 text-sm font-medium disabled:opacity-50">Yenile</button>
           <button type="button" onClick={onSignOut} className="rounded-lg border px-4 py-2 text-sm font-medium">Çıkış yap</button>
         </div>
       </header>
+      <h2 className="text-lg font-semibold text-slate-900">Deneme Sonuçlarım</h2>
       {status === 'ready' && student && getSortedExams(student).length > 0 ? (
         <>
           <nav aria-label="Sonuç bölümleri" className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-blue-800">
@@ -45,13 +46,8 @@ export function StudentPortal({ uid, onRefresh, onSignOut }: { uid: string; onRe
             <p role="status">Sonuçlar yükleniyor…</p>
           ) : status === 'error' ? (
             <p role="alert">Sonuçlar görüntülenemedi. Bağlantınızı kontrol edin. Sorun sürerse okul yöneticinizle görüşün.</p>
-          ) : student ? (
-            <p>Ortak arşivde henüz katıldığınız bir denemenin sonucu yok.</p>
           ) : (
-            <>
-              <p>Sonuçlarınızı görmek için okul yöneticinizin Google hesabınızı öğrenci kaydınızla eşleştirmesi gerekiyor.</p>
-              <p className="break-all">Hesap kodunuz <code className="rounded bg-slate-100 px-1.5 py-1">{uid}</code></p>
-            </>
+            <p>Henüz görüntülenecek deneme sonucunuz yok. Sonuçlarınız paylaşıldığında burada görünür.</p>
           )}
         </section>
       )}
@@ -59,18 +55,40 @@ export function StudentPortal({ uid, onRefresh, onSignOut }: { uid: string; onRe
   );
 }
 
-export function StudentLinkControl({ student }: { student: StudentProfile }) {
+export function StudentLinkControl({ student, directoryAdminUid }: { student: StudentProfile; directoryAdminUid?: string }) {
   const [uid, setUid] = useState('');
+  const [accounts, setAccounts] = useState<DenemeAccount[] | null>(null);
+  const [loadingAccounts, setLoadingAccounts] = useState(false);
+  const [query, setQuery] = useState('');
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState('');
   const accountId = uid.trim();
   const valid = /^[A-Za-z0-9_-]{1,128}$/.test(accountId);
+  const selectedAccount = accounts?.find((account) => account.uid === accountId);
+  const search = query.trim().toLocaleLowerCase('tr');
+  const filteredAccounts = accounts?.filter((account) => account.displayName.toLocaleLowerCase('tr').includes(search) ||
+    account.email.toLowerCase().includes(query.trim().toLowerCase()) || account.uid.includes(query.trim()));
+
+  const loadAccounts = async () => {
+    if (!directoryAdminUid) return;
+    setLoadingAccounts(true);
+    setNotice('');
+    try {
+      setAccounts(await listDenemeAccounts(directoryAdminUid));
+      setUid('');
+    } catch {
+      setNotice('Google hesapları yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.');
+    } finally {
+      setLoadingAccounts(false);
+    }
+  };
 
   const changeLink = async (remove: boolean) => {
     if (!valid || working) return;
+    const accountLabel = selectedAccount?.email || accountId;
     if (!window.confirm(remove
-      ? `${student.name} için bu hesabın sonuç erişimi kaldırılsın mı?`
-      : `${accountId} hesabına ${student.name} (${student.numara}) adlı öğrencinin sonuçlarını görme yetkisi verilsin mi?`)) return;
+      ? `${accountLabel} hesabının ${student.name} adlı öğrencinin sonuçlarına erişimi kaldırılsın mı?`
+      : `${accountLabel} hesabına ${student.name} (${student.numara}) adlı öğrencinin sonuçlarını görme yetkisi verilsin mi?`)) return;
     setWorking(true);
     setNotice('');
     try {
@@ -87,11 +105,36 @@ export function StudentLinkControl({ student }: { student: StudentProfile }) {
   return (
     <section className="mb-5 space-y-3 rounded-xl border bg-white p-4">
       <h2 className="text-sm font-semibold">Öğrenci erişimi</h2>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex min-w-48 flex-col gap-1 text-sm">
-          Öğrencinin hesap kodu
-          <input value={uid} onChange={(event) => setUid(event.target.value)} className="rounded-lg border px-3 py-2" />
+      {directoryAdminUid && !accounts && (
+        <button type="button" onClick={() => void loadAccounts()} disabled={loadingAccounts || working}
+          className="min-h-10 rounded-lg border px-3 text-sm font-medium disabled:opacity-50">
+          {loadingAccounts ? 'Hesaplar yükleniyor…' : 'Google hesabı bul'}
+        </button>
+      )}
+      {accounts && (
+        <label className="block max-w-md text-sm">
+          Ad veya e-posta ile ara
+          <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setUid(''); }}
+            className="mt-1 block min-h-10 w-full rounded-lg border px-3" />
         </label>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        {filteredAccounts ? (
+          <label className="flex w-full min-w-0 max-w-md flex-col gap-1 text-sm">
+            Google hesabı
+            <select value={uid} onChange={(event) => setUid(event.target.value)} className="min-h-10 rounded-lg border px-3">
+              <option value="">{filteredAccounts.length ? 'Hesap seçin' : 'Hesap bulunamadı'}</option>
+              {filteredAccounts.map((account) => (
+                <option key={account.uid} value={account.uid}>{account.displayName} ({account.email || account.uid})</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label className="flex min-w-48 flex-col gap-1 text-sm">
+            Hesap kodu (varsa)
+            <input value={uid} onChange={(event) => setUid(event.target.value)} className="rounded-lg border px-3 py-2" />
+          </label>
+        )}
         <button type="button" disabled={!valid || working} onClick={() => void changeLink(false)} className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Eşleştir</button>
         <button type="button" disabled={!valid || working} onClick={() => void changeLink(true)} className="rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50">Erişimi kaldır</button>
       </div>

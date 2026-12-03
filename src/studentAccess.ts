@@ -1,5 +1,5 @@
 import type { User } from 'firebase/auth';
-import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
 import { sharedDb } from './firebase';
 import type { StudentProfile } from './types/exam';
 import { sanitizeFirestoreId } from './utils/cloudBackup';
@@ -8,6 +8,8 @@ const archiveId = 'bilge_ortak_arsiv';
 export const administratorEmail = 'ahmedkadiri99@gmail.com';
 
 type AccountRole = 'student' | 'teacher';
+
+type DenemeAccess = { role: 'admin' } | { role: AccountRole; profileRole: AccountRole };
 
 export type DenemeAccount = {
   uid: string;
@@ -32,20 +34,27 @@ function linkDocument(uid: string) {
   return doc(sharedDb, 'denemeStudentLinks', uid);
 }
 
-export async function readDenemeRole(user: User): Promise<'admin' | 'teacher' | 'student'> {
+export async function readDenemeAccess(user: User): Promise<DenemeAccess> {
   const config = await getDocFromServer(doc(sharedDb, 'denemeAccessConfig', 'studentPortal'));
   if (config.data()?.enabled !== true) {
     throw new Error('Öğrenci portalı bulutta etkin değil.');
   }
 
-  if (user.email === administratorEmail) return 'admin';
-  const [profile, admin, legacy] = await Promise.all([
+  if (user.email === administratorEmail) return { role: 'admin' };
+  const [profileRole, admin, legacy] = await Promise.all([
     registerAccount(user),
     getDocFromServer(doc(sharedDb, 'admins', user.uid)),
     getDocFromServer(doc(sharedDb, 'denemeLegacyTeachers', user.uid)),
   ]);
-  if (admin.exists()) return 'admin';
-  return profile === 'teacher' || legacy.exists() ? 'teacher' : 'student';
+  if (admin.exists()) return { role: 'admin' };
+  return { role: legacy.exists() ? 'teacher' : profileRole, profileRole };
+}
+
+export function watchDenemeProfileRole(uid: string, onRoleChange: (role: AccountRole) => void) {
+  return onSnapshot(accountDocument(uid), { includeMetadataChanges: true }, (snapshot) => {
+    if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+    onRoleChange(snapshot.data()?.role === 'teacher' ? 'teacher' : 'student');
+  }, (error) => console.warn('Öğretmen onayı otomatik olarak izlenemedi.', error.code));
 }
 
 async function registerAccount(user: User): Promise<AccountRole> {

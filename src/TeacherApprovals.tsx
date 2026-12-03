@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { changeDenemeAccountRole, listDenemeAccounts, type DenemeAccount } from '../studentAccess';
+import { changeDenemeAccountRole, listDenemeAccounts, type DenemeAccount } from './studentAccess';
 
 type AccountList = { status: 'loading' | 'error' } | { status: 'ready'; accounts: DenemeAccount[] };
 
