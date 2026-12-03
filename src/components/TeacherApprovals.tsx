@@ -71,14 +71,14 @@ export function TeacherApprovals({ adminUid }: { adminUid: string }) {
       {list.status === 'ready' && filtered.length === 0 && <p className="text-sm text-slate-600">{query ? 'Aramanıza uygun hesap bulunamadı.' : 'Listelenecek hesap yok.'}</p>}
       <ul className="space-y-2">
         {filtered.map((account) => (
-          <li key={account.uid} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
+          <li key={account.uid} className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-center">
             <div className="min-w-0 break-words text-sm">
               <p className="font-semibold">{account.displayName}</p>
               <p className="text-slate-600">{account.email || account.uid}</p>
               <p className="text-slate-600">{account.role === 'teacher' ? 'Öğretmen' : 'Öğrenci'}</p>
             </div>
             <button type="button" disabled={busy !== null} onClick={() => void changeRole(account)}
-              className="min-h-10 rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-800 disabled:opacity-50">
+              className="min-h-11 w-full rounded-lg border border-blue-200 px-3 py-2 text-center text-sm font-semibold text-blue-800 disabled:opacity-50">
               {busy === account.uid ? 'Kaydediliyor…' : account.role === 'teacher' ? 'Öğrenciye çevir' : 'Öğretmen olarak onayla'}
             </button>
           </li>
