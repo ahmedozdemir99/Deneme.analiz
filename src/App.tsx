@@ -36,12 +36,12 @@ import { CloudBackupControl } from './components/CloudBackupControl';
 import { LeaderboardView } from './components/LeaderboardView';
 import { useCloudBackup } from './hooks/useCloudBackup';
 import { StudentLinkControl, StudentPortal } from './StudentPortal';
-import { TeacherApprovals } from './components/TeacherApprovals';
-import { administratorEmail, readDenemeRole } from './studentAccess';
+import { TeacherApprovals } from './TeacherApprovals';
+import { administratorEmail, readDenemeAccess, watchDenemeProfileRole } from './studentAccess';
 
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
 
-type AccountRole = Awaited<ReturnType<typeof readDenemeRole>>;
+type AccountAccess = Awaited<ReturnType<typeof readDenemeAccess>> | { role: 'error' };
 type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch' | 'approvals';
 
 export default function App() {
@@ -71,27 +71,34 @@ export default function App() {
   const user = cloud.user;
   const googleUser = user?.emailVerified && user.providerData.some(provider => provider.providerId === 'google.com')
     ? user : null;
-  const [access, setAccess] = useState<{ uid: string; role: AccountRole | 'error' } | null>(null);
+  const [access, setAccess] = useState<(AccountAccess & { uid: string }) | null>(null);
   const [accessRevision, setAccessRevision] = useState(0);
   const role = googleUser && access?.uid === googleUser.uid ? access.role : undefined;
   const canManageAccounts = role === 'admin' && googleUser?.email === administratorEmail;
   const activeTab = requestedTab === 'approvals' && !canManageAccounts ? 'students' : requestedTab;
 
-  const refreshAccess = () => {
+  const refreshAccess = useCallback(() => {
     setAccess(null);
     setAccessRevision((value) => value + 1);
-  };
+  }, []);
 
   useEffect(() => {
     setAccess(null);
     if (!googleUser) return;
     let active = true;
-    readDenemeRole(googleUser).then(
-      (role) => { if (active) setAccess({ uid: googleUser.uid, role }); },
+    readDenemeAccess(googleUser).then(
+      (result) => { if (active) setAccess({ uid: googleUser.uid, ...result }); },
       () => { if (active) setAccess({ uid: googleUser.uid, role: 'error' }); },
     );
     return () => { active = false; };
   }, [googleUser, accessRevision]);
+
+  useEffect(() => {
+    if (!googleUser || access?.uid !== googleUser.uid || !('profileRole' in access)) return;
+    return watchDenemeProfileRole(googleUser.uid, (profileRole) => {
+      if (profileRole !== access.profileRole) refreshAccess();
+    });
+  }, [googleUser, access, refreshAccess]);
 
   const saveNewExams = useCallback((next: ExamArchiveState) => {
     const previousIds = new Set(archive.exams.map((exam) => exam.id));
@@ -380,7 +387,7 @@ export default function App() {
 
         {activeTab === 'students' && selectedStudent ? (
           <>
-            {role === 'admin' && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} />}
+            {role === 'admin' && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} directoryAdminUid={canManageAccounts ? googleUser.uid : undefined} />}
             <StudentDetailView
               student={selectedStudent}
               nextExamOrder={nextExamOrder}
