@@ -1,3 +1,4 @@
+import { validateLgsBackup } from './lgsBackupValidation';
 import { SUBJECT_MAP, type ExamArchiveState } from '../types/exam';
 import { examRosterKey, normalizeTurkish } from './examLabels';
 import { mergeBranchResult, type BranchResult } from './branchAnalysis';
@@ -101,7 +102,7 @@ export function readArchiveJson(source: string) {
     throw new Error('Geçerli bir Deneme Arşivi yedeği seçin.');
   }
   const branchExams = Object.hasOwn(raw, 'branchExams') ? readBranchBackup(raw.branchExams) : undefined;
-  const state = { exams: raw.exams, students: raw.students } as ExamArchiveState;
+  const state = validateLgsBackup({ exams: raw.exams, students: raw.students });
   return { state, branchExams };
 }
 
