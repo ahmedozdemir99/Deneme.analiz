@@ -1,3 +1,4 @@
+import { cloudArchiveReceipt, revisionForLocalCopies, writeLocalBackupCopies } from '../utils/localBackupReceipt';
 import type { BranchExam } from '../utils/branchHistory';
 import { readBranchExams, updateBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -169,7 +170,7 @@ function parseFriendlyError(error: unknown): { code: string | null; message: str
 
 export function useCloudBackup(
   archive: ExamArchiveState,
-  onReplaceArchive: (next: ExamArchiveState) => void,
+  onReplaceArchive: (next: ExamArchiveState) => boolean,
   onNotify?: (msg: { type: 'info' | 'error'; text: string }) => void
 ): UseCloudBackupResult {
   const [user, setUser] = useState<User | null>(null);
@@ -272,16 +273,20 @@ export function useCloudBackup(
         );
         if (userRef.current?.uid !== activeUser.uid) return false;
         if (!saved) { setSyncStatus('idle'); return false; }
+        let copies: ReturnType<typeof writeLocalBackupCopies> | undefined;
         if (imported || (reconciled && archiveRef.current === original && JSON.stringify(readBranchExams()) === JSON.stringify(localBranches))) {
-          updateBranchExams(() => saved.branches);
           archiveRef.current = source;
-          onReplaceArchive(source);
+          copies = writeLocalBackupCopies(
+            () => { updateBranchExams(() => saved.branches); },
+            () => onReplaceArchive(source),
+          );
+          if (imported || !copies.branchesSaved || !copies.lgsSaved) onNotify?.(cloudArchiveReceipt('upload', copies));
         }
         if (archiveRef.current === source) pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         if (baseline.current) {
-          baseline.current.revision = saved.revision;
-          writeBaseline(baseline.current.key, saved.revision);
+          baseline.current.revision = revisionForLocalCopies(saved.revision, copies);
+          writeBaseline(baseline.current.key, baseline.current.revision);
         }
         persistBackupTimestamp(saved.timestamp);
         setSyncStatus(pendingExamIdsRef.current.size ? 'pending' : 'synced');
@@ -301,7 +306,7 @@ export function useCloudBackup(
     } finally {
       syncInFlightRef.current = null;
     }
-  }, [persistBackupTimestamp, persistPendingExams, onReplaceArchive]);
+  }, [persistBackupTimestamp, persistPendingExams, onReplaceArchive, onNotify]);
 
   const queueNewExams = useCallback((next: ExamArchiveState, examIds: string[]) => {
     const activeUser = userRef.current;
@@ -326,17 +331,19 @@ export function useCloudBackup(
           setSyncStatus('idle');
           return false;
         }
-        updateBranchExams(() => cloud.branches);
         archiveRef.current = cloud.archive;
-        onReplaceArchive(cloud.archive);
+        const copies = writeLocalBackupCopies(
+          () => { updateBranchExams(() => cloud.branches); },
+          () => onReplaceArchive(cloud.archive),
+        );
         if (baseline.current) {
-          baseline.current.revision = cloud.revision;
-          writeBaseline(baseline.current.key, cloud.revision);
+          baseline.current.revision = revisionForLocalCopies(cloud.revision, copies);
+          writeBaseline(baseline.current.key, baseline.current.revision);
         }
         pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         if (restore) {
-          onNotify?.({ type: 'info', text: 'Bulut yedeği geri yüklendi.' });
+          onNotify?.(cloudArchiveReceipt('restore', copies));
         }
       } else if (restore) {
         onNotify?.({ type: 'info', text: 'Bulut hesabınızda henüz kayıtlı yedek bulunmuyor.' });

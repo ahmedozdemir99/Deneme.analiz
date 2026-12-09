@@ -64,6 +64,7 @@ export default function App() {
     if (!saved.ok && saved.error) {
       setBannerMessage({ type: 'error', text: saved.error });
     }
+    return saved.ok;
   }, []);
 
   const cloud = useCloudBackup(archive, persistAndSet, setBannerMessage);
@@ -187,7 +188,6 @@ export default function App() {
       }
       if (await cloud.backupNow({ archive: imported, branches })) {
         setSelectedStudentId(null);
-        setBannerMessage({ type: 'info', text: `JSON yedeği cihazda ve ortak bulutta güncellendi (${imported.exams.length} deneme, ${imported.students.length} öğrenci).` });
       }
     },
     [cloud.user, cloud.backupNow]
