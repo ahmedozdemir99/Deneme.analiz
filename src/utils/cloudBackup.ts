@@ -691,7 +691,8 @@ export async function replaceSharedSnapshot(
     for (let i = 0; i < json.length;) {
       let end = Math.min(i + HISTORY_CHUNK, json.length);
       // Never split a UTF-16 surrogate pair across documents.
-      if (end < json.length && /[\\uD800-\\uDBFF]/.test(json[end - 1])) end--;
+      const lastCodeUnit = json.charCodeAt(end - 1);
+      if (end < json.length && lastCodeUnit >= 0xD800 && lastCodeUnit <= 0xDBFF) end--;
       chunks.push(json.slice(i, end));
       i = end;
     }
