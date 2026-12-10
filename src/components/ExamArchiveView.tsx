@@ -111,7 +111,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
-            JSON Yedek
+            Yedek Dosyasını İndir
           </button>
           <button
             type="button"
@@ -222,7 +222,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                   className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center bg-blue-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
                 >
                   <CloudUpload className="h-3.5 w-3.5" />
-                  Buluta Şimdi Yedekle
+                  Buluta Yedekle
                 </button>
                 <button
                   type="button"
@@ -231,7 +231,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                   className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
                 >
                   <CloudDownload className="h-3.5 w-3.5" />
-                  Buluttan Yükle
+                  Buluttan Geri Yükle
                 </button>
                 <button
                   type="button"

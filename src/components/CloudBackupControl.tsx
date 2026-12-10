@@ -153,7 +153,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               ) : (
                 <CloudUpload className="h-3.5 w-3.5" />
               )}
-              Buluta Şimdi Yedekle
+              Buluta Yedekle
             </button>
 
             <button
