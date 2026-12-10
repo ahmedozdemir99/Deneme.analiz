@@ -7,7 +7,7 @@ import {
   StudentExamRecord,
   StudentProfile,
 } from '../types/exam';
-import { buildStudentKey, normalizeClassName, normalizeTurkish } from './pdfParser';
+import { buildStudentKey, normalizeClassName, normalizeTurkish } from './examLabels';
 import { isAttendedExamRecord } from './analytics';
 
 const STORAGE_KEY = 'lgs_deneme_arsivi_v1';

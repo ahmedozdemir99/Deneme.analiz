@@ -1,5 +1,4 @@
 import type { BranchExam } from './utils/branchHistory';
-import { BranchAnalysisView } from './components/BranchAnalysisView';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileUp,
@@ -26,20 +25,29 @@ import {
   saveArchiveState,
 } from './utils/storage';
 import { StudentCardsView } from './components/StudentCardsView';
-import { StudentDetailView } from './components/StudentDetailView';
-import { OverviewView } from './components/OverviewView';
-import { ExamArchiveView } from './components/ExamArchiveView';
-import { SchoolWeaknessView } from './components/SchoolWeaknessView';
-import { UploadModal } from './components/UploadModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { CloudBackupControl } from './components/CloudBackupControl';
-import { LeaderboardView } from './components/LeaderboardView';
 import { useCloudBackup } from './hooks/useCloudBackup';
-import { StudentLinkControl, StudentPortal } from './StudentPortal';
-import { TeacherApprovals } from './TeacherApprovals';
 import { administratorEmail, readDenemeAccess, watchDenemeProfileRole } from './studentAccess';
 
+// Keep charting, import parsers and account-specific UI out of the sign-in bundle.
+const BranchAnalysisView = React.lazy(() => import('./components/BranchAnalysisView').then(module => ({ default: module.BranchAnalysisView })));
+const StudentDetailView = React.lazy(() => import('./components/StudentDetailView').then(module => ({ default: module.StudentDetailView })));
+const OverviewView = React.lazy(() => import('./components/OverviewView').then(module => ({ default: module.OverviewView })));
+const ExamArchiveView = React.lazy(() => import('./components/ExamArchiveView').then(module => ({ default: module.ExamArchiveView })));
+const SchoolWeaknessView = React.lazy(() => import('./components/SchoolWeaknessView').then(module => ({ default: module.SchoolWeaknessView })));
+const UploadModal = React.lazy(() => import('./components/UploadModal').then(module => ({ default: module.UploadModal })));
+const LeaderboardView = React.lazy(() => import('./components/LeaderboardView').then(module => ({ default: module.LeaderboardView })));
+const TeacherApprovals = React.lazy(() => import('./TeacherApprovals').then(module => ({ default: module.TeacherApprovals })));
+const StudentPortal = React.lazy(() => import('./StudentPortal').then(module => ({ default: module.StudentPortal })));
+const StudentLinkControl = React.lazy(() => import('./StudentPortal').then(module => ({ default: module.StudentLinkControl })));
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
+
+function ScreenLoading() {
+  return <p role="status" className="mx-auto my-8 w-fit text-sm text-slate-600">
+    <Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />Bölüm hazırlanıyor…
+  </p>;
+}
 
 type AccountAccess = Awaited<ReturnType<typeof readDenemeAccess>> | { role: 'error' };
 type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch' | 'approvals';
@@ -50,7 +58,8 @@ export default function App() {
   });
   const [requestedTab, setActiveTab] = useState<NavTab>('students');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [upload, setUpload] = useState({ loaded: false, open: false });
+  const setIsUploadOpen = useCallback((open: boolean) => setUpload(previous => ({ loaded: previous.loaded || open, open })), []);
   const [scan, setScan] = useState({ loaded: false, open: false });
 
   const [bannerMessage, setBannerMessage] = useState<{
@@ -252,7 +261,9 @@ export default function App() {
     );
   }
   if (role === 'student') {
-    return <StudentPortal key={googleUser.uid} uid={googleUser.uid} onRefresh={refreshAccess} onSignOut={() => void cloud.signOutFromCloud()} />;
+    return <React.Suspense fallback={<ScreenLoading />}>
+      <StudentPortal key={googleUser.uid} uid={googleUser.uid} onRefresh={refreshAccess} onSignOut={() => void cloud.signOutFromCloud()} />
+    </React.Suspense>;
   }
 
   const schoolLabel = archive.exams[0]?.schoolName;
@@ -385,6 +396,7 @@ export default function App() {
           </div>
         )}
 
+        <React.Suspense fallback={<ScreenLoading />}>
         {activeTab === 'students' && selectedStudent ? (
           <>
             {canManageAccounts && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} directoryAdminUid={googleUser.uid} />}
@@ -442,6 +454,7 @@ export default function App() {
         ) : (
           <SchoolWeaknessView state={analysis} onSelectStudent={handleSelectStudent} />
         )}
+        </React.Suspense>
       </main>
 
       <footer className="mt-auto border-t border-slate-200/80 bg-white/70 py-4 text-center">
@@ -450,13 +463,15 @@ export default function App() {
         </p>
       </footer>
 
-      <UploadModal
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-        onBundlesParsed={handleBundlesParsed}
-        existingExams={archive.exams}
-        nextExamOrder={nextExamOrder}
-      />
+      {upload.loaded && <React.Suspense fallback={upload.open ? <ScreenLoading /> : null}>
+        <UploadModal
+          isOpen={upload.open}
+          onClose={() => setIsUploadOpen(false)}
+          onBundlesParsed={handleBundlesParsed}
+          existingExams={archive.exams}
+          nextExamOrder={nextExamOrder}
+        />
+      </React.Suspense>}
       {scan.loaded && <React.Suspense fallback={null}>
         <ExamScanDialog open={scan.open} onClose={() => setScan({ loaded: true, open: false })} />
       </React.Suspense>}

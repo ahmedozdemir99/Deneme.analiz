@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { SUBJECT_MAP, type KazanimResult, type SubjectKey } from '../types/exam';
-import { mergeTopicResults } from './branchImportSupport';
+import { mergeBranchResult } from './branchResultMerge';
+export { mergeBranchResult } from './branchResultMerge';
 import { examRosterKey, matchSubjectLabel, normalizeClassName, normalizeTurkish } from './examLabels';
 import { parseCellNumber, readResultsWorkbook } from './excelHandler';
 
@@ -98,23 +99,6 @@ export function branchColumn(value: string, subject: SubjectKey): BranchColumn |
 export function validBranchColumns(columns: Iterable<BranchTableColumn>) {
   const found = new Set(columns);
   return found.has('name') && (found.has('net') || (found.has('correct') && found.has('incorrect')) || [...found].some((column) => column.startsWith('question:')));
-}
-
-export function mergeBranchResult(previous: BranchResult, incoming: BranchResult): BranchResult {
-  const counts = ['correct', 'incorrect', 'blank'] as const;
-  const conflict = counts.some((key) => previous[key] !== null && incoming[key] !== null && previous[key] !== incoming[key]);
-  const mergedCount = counts.reduce((sum, key) => sum + (previous[key] ?? incoming[key] ?? 0), 0);
-  if (conflict || mergedCount > previous.questionCount || previous.questionCount !== incoming.questionCount ||
-      Math.abs(previous.net - incoming.net) > 0.015 ||
-      Object.entries(incoming.items ?? {}).some(([key, value]) =>
-        previous.items?.[Number(key)] !== undefined && previous.items[Number(key)] !== value)) {
-    throw new Error('Aynı öğrenciye ait branş sonuçları birbiriyle uyuşmuyor.');
-  }
-  const outcomes = mergeTopicResults(previous.outcomes ?? [], incoming.outcomes ?? []);
-  const items = { ...previous.items, ...incoming.items };
-  return { ...previous, correct: previous.correct ?? incoming.correct,
-    incorrect: previous.incorrect ?? incoming.incorrect, blank: previous.blank ?? incoming.blank,
-    outcomes: outcomes.length ? outcomes : undefined, items: Object.keys(items).length ? items : undefined };
 }
 
 export function buildBranchResults(rows: BranchSourceRow[], options: BranchOptions): BranchResult[] {

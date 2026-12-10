@@ -1,7 +1,8 @@
 import { validateLgsBackup } from './lgsBackupValidation';
 import { SUBJECT_MAP, type ExamArchiveState } from '../types/exam';
 import { examRosterKey, normalizeTurkish } from './examLabels';
-import { mergeBranchResult, type BranchResult } from './branchAnalysis';
+import type { BranchResult } from './branchAnalysis';
+import { mergeBranchResult } from './branchResultMerge';
 import { branchStudentId, type BranchExam } from './branchHistory';
 
 const archiveKey = 'deneme-analiz:branch-exams:v1';
