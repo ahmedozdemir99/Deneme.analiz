@@ -42,6 +42,13 @@ mkdirSync(out,{recursive:true});
       const bookHeader = await dialog.getByText('Sayfa 1 / 3',{exact:true}).boundingBox();
       assert(firstPreview&&beforeTools&&bookHeader);
       assert(firstPreview.y<beforeTools.y&&firstPreview.y-bookHeader.y<95,'preview starts immediately beneath page controls, before the tool area');
+      for (const name of ['Önizleme seçenekleri','Fotoğraf ekleme seçenekleri','Fotoğraf düzeltme araçları','Seçili sayfanın sırası']) {
+        const buttons=dialog.getByRole('group',{name,exact:true}).getByRole('button');
+        const shapes=await Promise.all((await buttons.all()).map(btn=>btn.boundingBox()));
+        assert(shapes.length>1&&shapes.every(b=>b&&b.height>=43&&Math.abs(b.width-shapes[0].width)<1.1&&Math.abs(b.height-shapes[0].height)<1.1),name+': '+JSON.stringify(shapes));
+      }
+      if(width===390)await page.screenshot({path:out+'/ust-onizleme-390.png'});
+
 
       assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'scan dialog must not overflow');
       await dialog.getByRole('button',{name:'Kırpma köşeleri'}).click();

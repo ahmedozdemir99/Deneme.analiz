@@ -23,9 +23,9 @@ type ScanPage = {
 type PageSource = Pick<ScanPage, 'file' | 'key' | 'rotation' | 'region'>;
 type Status = { error?: boolean; text: string };
 
-const button = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40';
+const button = 'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-center text-xs font-semibold leading-tight text-slate-700 hover:bg-slate-50 disabled:opacity-40';
 const iconButton = button + ' px-2.5';
-const primary = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-40';
+const primary = 'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-center text-xs font-semibold leading-tight text-white hover:bg-blue-800 disabled:opacity-40';
 const atNextPaint = () => new Promise<void>(resolve => window.setTimeout(resolve, 0));
 
 function useBlobUrl(blob: Blob | null) {
@@ -196,12 +196,13 @@ function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: Scan
         </>}
       </div> : <p role={previewError ? 'alert' : 'status'} className="self-center text-sm text-slate-600">{previewError || 'Önizleme hazırlanıyor…'}</p>}
     </div>
-    <div className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Önizleme seçenekleri"
+      className={'grid items-stretch gap-2 ' + (page.region.width === 1 && page.region.height === 1 ? 'grid-cols-3' : 'grid-cols-2')}>
       <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
       <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
       {page.region.width === 1 && page.region.height === 1 && <button type="button" className={button} aria-pressed={mode === 'split'}
-        disabled={hasManualCrop(page)} onClick={() => { setCut(50); setMode('split'); }}><Split className="size-4" /> Açık kitap ayır</button>}
-      {hasManualCrop(page) && <span className="self-center text-xs font-medium text-blue-800">Elle yapılan düzeltme korunuyor</span>}
+        disabled={hasManualCrop(page)} onClick={() => { setCut(50); setMode('split'); }}><Split className="hidden size-4 shrink-0 sm:block" /> Açık kitap ayır</button>}
+      {hasManualCrop(page) && <span className="col-span-full text-xs font-medium text-blue-800">Elle yapılan düzeltme korunuyor</span>}
     </div>
     {mode === 'split' && image?.mode === 'split' && (image.landscape ? <div className="flex flex-wrap items-end gap-3">
       <label className="flex min-w-36 flex-1 flex-col gap-1 text-xs font-medium">Ayırma çizgisi · %{cut}
@@ -460,13 +461,13 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
             <ScanLine className="size-5 text-blue-700" />
             <h2 id="exam-scan-title" className="text-base font-extrabold">Fotoğraftan PDF</h2>
           </div>
-          <button type="button" aria-label="Taramayı kapat" disabled={!!busy} className={iconButton} onClick={onClose}><X className="size-4" /></button>
+          <button type="button" aria-label="Taramayı kapat" disabled={!!busy} className={iconButton + ' w-11'} onClick={onClose}><X className="size-4" /></button>
         </div>
         {active && <div className="mx-3 mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg bg-slate-100 p-1 sm:mx-5" aria-label="Kitap sayfası gezinme">
-          <button type="button" className={iconButton + ' justify-self-start'} disabled={!!busy || activeIndex <= 0}
+          <button type="button" className={iconButton + ' w-11 justify-self-start sm:w-28'} disabled={!!busy || activeIndex <= 0}
             aria-label="Önceki PDF sayfası" onClick={() => changePage(-1)}><ChevronLeft className="size-5" /><span className="hidden sm:inline">Önceki</span></button>
           <p aria-live="polite" className="text-center text-sm font-extrabold">Sayfa {activeIndex + 1} / {pages.length}</p>
-          <button type="button" className={iconButton + ' justify-self-end'} disabled={!!busy || activeIndex >= pages.length - 1}
+          <button type="button" className={iconButton + ' w-11 justify-self-end sm:w-28'} disabled={!!busy || activeIndex >= pages.length - 1}
             aria-label="Sonraki PDF sayfası" onClick={() => changePage(1)}><span className="hidden sm:inline">Sonraki</span><ChevronRight className="size-5" /></button>
         </div>}
       </header>
@@ -478,7 +479,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
               onAspect={aspect => update(active.id, { aspect })} onSplit={cut => split(active, cut)} onPage={changePage} />
           </fieldset>
         </section>}
-        <div className="flex flex-wrap items-end gap-2">
+        <div role="group" aria-label="Fotoğraf ekleme seçenekleri" className="mx-auto grid max-w-3xl grid-cols-2 items-stretch gap-2">
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => {
             importFiles(Array.from(event.currentTarget.files ?? []));
             event.currentTarget.value = '';
@@ -487,9 +488,9 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
             importFiles(Array.from(event.currentTarget.files ?? []));
             event.currentTarget.value = '';
           }} />
-          <button type="button" className={primary} disabled={!!busy} onClick={() => camera.current?.click()}><Camera className="size-4" /> Fotoğraf çek</button>
-          <button type="button" className={button} disabled={!!busy} onClick={() => gallery.current?.click()}><ImagePlus className="size-4" /> Fotoğraf ekle</button>
-          <p className="text-xs text-slate-600">Fotoğraflar kırpılmadan eklenir. Açık kitabı istersen çizgiyle ayır.</p>
+          <button type="button" className={primary} disabled={!!busy} onClick={() => camera.current?.click()}><Camera className="size-4 shrink-0" /> Fotoğraf çek</button>
+          <button type="button" className={button} disabled={!!busy} onClick={() => gallery.current?.click()}><ImagePlus className="size-4 shrink-0" /> Fotoğraf ekle</button>
+          <p className="col-span-2 text-xs text-slate-600">Fotoğraflar kırpılmadan eklenir. Açık kitabı istersen çizgiyle ayır.</p>
         </div>
         {busy && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{busy}</p>}
         {status && <p role={status.error ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${status.error ? 'bg-red-50 text-red-800' : 'bg-slate-100 text-slate-700'}`}>{status.text}</p>}
@@ -498,11 +499,11 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
         </div> : (
           <div className="mx-auto max-w-3xl space-y-4">
             <section className="space-y-3" aria-label="PDF sayfa sırası">
-              <div className="flex flex-wrap items-center gap-2">
-                <strong className="mr-auto text-sm">{pages.length} sayfa</strong>
+              <div className="grid grid-cols-2 items-stretch gap-2">
+                <strong className="self-center text-sm">{pages.length} sayfa</strong>
                 <button type="button" className={button + ' !border-red-200 !text-red-700 hover:!bg-red-50'} disabled={!!busy}
                   aria-expanded={confirmClear} aria-controls="scan-clear-confirm" onClick={() => setConfirmClear(value => !value)}>
-                  <Trash2 className="size-4" /> Tüm fotoğrafları temizle
+                  <Trash2 className="size-4 shrink-0" /> Tüm fotoğrafları temizle
                 </button>
                 <button type="button" className={button} disabled={!!busy} onClick={readNumbers}>Numaraları oku ve sırala</button>
                 <button type="button" className={button} disabled={!!busy || !pages.some(page => page.number)}
@@ -511,7 +512,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
               {confirmClear && <div id="scan-clear-confirm" role="group" aria-label="Tüm fotoğrafları temizleme onayı"
                 className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-950">
                 <p>Bu PDF taslağındaki {pages.length} sayfa kaldırılacak. Galerideki fotoğraflar ve indirilmiş PDF’ler silinmez.</p>
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-2 items-stretch gap-2">
                   <button type="button" className={button} disabled={!!busy} onClick={() => setConfirmClear(false)}>Vazgeç</button>
                   <button type="button" className={primary + ' !bg-red-700 hover:!bg-red-800'} disabled={!!busy} onClick={() => {
                     if (operation.current) return;
@@ -548,24 +549,24 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
             </section>
             <section className="space-y-3" aria-label="Seçili sayfayı düzenle">
               <fieldset disabled={!!busy} className="space-y-3">
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="flex flex-col gap-1 text-xs font-medium">Kitapçık numarası
-                    <input type="text" inputMode="numeric" maxLength={3} className="min-h-10 w-28 rounded-lg border border-slate-200 px-2"
+                <div role="group" aria-label="Fotoğraf düzeltme araçları" className="grid grid-cols-2 items-stretch gap-2">
+                  <label className="col-span-2 flex items-center justify-between gap-2 text-xs font-semibold">Kitapçık numarası
+                    <input type="text" inputMode="numeric" maxLength={3} className="min-h-11 w-24 rounded-lg border border-slate-200 px-2 text-center"
                       value={active.number} placeholder="Örn. 12" onChange={event => update(active.id, {
                         number: event.target.value.replace(/\D/g, '').replace(/^0+/, ''),
                       })} />
                   </label>
-                  <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4" /> 90° döndür</button>
+                  <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4 shrink-0" /> 90° döndür</button>
                   <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>{active.region.width < 1 || active.region.height < 1 ? "Ayırmayı geri al" : "Tam fotoğraf"}</button>
                 </div>
-                <div className="flex flex-wrap gap-2" aria-label="Seçili sayfanın sırası">
-                  <button type="button" className={iconButton} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3" /> Sırada öne al</button>
-                  <button type="button" className={iconButton} disabled={activeIndex >= pages.length - 1} onClick={() => move(active.id, 1)}><ArrowDown className="size-3" /> Sırada arkaya al</button>
+                <div role="group" className="grid grid-cols-3 items-stretch gap-2" aria-label="Seçili sayfanın sırası">
+                  <button type="button" className={iconButton} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3 shrink-0" /> Sırada öne al</button>
+                  <button type="button" className={iconButton} disabled={activeIndex >= pages.length - 1} onClick={() => move(active.id, 1)}><ArrowDown className="size-3 shrink-0" /> Sırada arkaya al</button>
                   <button type="button" className={iconButton} aria-label={`${activeIndex + 1}. sayfayı kaldır`} onClick={() => {
                     if (pages.length === 1) setConfirmClear(false);
                     setActiveId(pages[activeIndex + 1]?.id ?? pages[activeIndex - 1]?.id);
                     setPages(current => current.filter(item => item.id !== active.id));
-                  }}><Trash2 className="size-4" /> Sayfayı kaldır</button>
+                  }}><Trash2 className="size-4 shrink-0" /> Sayfayı kaldır</button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
                   {([['light', 'Işık dengeleme'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
@@ -585,12 +586,12 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           </div>
         )}
       </div>
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-end justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-5">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium sm:max-w-72">
+      <div className="sticky bottom-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-5">
+        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium">
           PDF adı
-          <input className="min-h-10 w-full rounded-lg border border-slate-200 px-3" value={name} disabled={!!busy} onChange={event => setName(event.target.value)} />
+          <input className="min-h-11 w-full rounded-lg border border-slate-200 px-3" value={name} disabled={!!busy} onChange={event => setName(event.target.value)} />
         </label>
-        <button type="button" className={primary} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0} onClick={download}><Download className="size-4" /> PDF indir</button>
+        <button type="button" className={primary} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0} onClick={download}><Download className="size-4 shrink-0" /> PDF indir</button>
       </div>
     </dialog>
   );
