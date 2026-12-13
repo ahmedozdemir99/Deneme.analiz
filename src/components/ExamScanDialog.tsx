@@ -449,14 +449,23 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
         event.preventDefault();
         changePage(event.key === 'ArrowLeft' ? -1 : 1);
       }
-    }} className="m-auto max-h-[94dvh] w-[min(96vw,72rem)] max-w-none overflow-auto [scroll-padding-block:4.5rem_6rem] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55">
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2">
-          <ScanLine className="size-5 text-blue-700" />
-          <h2 id="exam-scan-title" className="text-base font-extrabold">Fotoğraftan PDF</h2>
+    }} className="m-auto max-h-[94dvh] w-[min(96vw,72rem)] max-w-none overflow-auto [scroll-padding-block:8rem_6rem] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55">
+      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
+        <div className="flex items-center justify-between gap-3 px-4 py-2 sm:px-5">
+          <div className="flex items-center gap-2">
+            <ScanLine className="size-5 text-blue-700" />
+            <h2 id="exam-scan-title" className="text-base font-extrabold">Fotoğraftan PDF</h2>
+          </div>
+          <button type="button" aria-label="Taramayı kapat" disabled={!!busy} className={iconButton} onClick={onClose}><X className="size-4" /></button>
         </div>
-        <button type="button" aria-label="Taramayı kapat" disabled={!!busy} className={iconButton} onClick={onClose}><X className="size-4" /></button>
-      </div>
+        {active && <div className="mx-3 mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg bg-slate-100 p-1 sm:mx-5" aria-label="Kitap sayfası gezinme">
+          <button type="button" className={iconButton + ' justify-self-start'} disabled={!!busy || activeIndex <= 0}
+            aria-label="Önceki PDF sayfası" onClick={() => changePage(-1)}><ChevronLeft className="size-5" /><span className="hidden sm:inline">Önceki</span></button>
+          <p aria-live="polite" className="text-center text-sm font-extrabold">Sayfa {activeIndex + 1} / {pages.length}</p>
+          <button type="button" className={iconButton + ' justify-self-end'} disabled={!!busy || activeIndex >= pages.length - 1}
+            aria-label="Sonraki PDF sayfası" onClick={() => changePage(1)}><span className="hidden sm:inline">Sonraki</span><ChevronRight className="size-5" /></button>
+        </div>}
+      </header>
 
       <div className="space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-end gap-2">
@@ -515,13 +524,6 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                 {duplicates.has(active.id) &&
                   <button type="button" className={button} disabled={!!busy} onClick={() => update(active.id, { reviewed: true })}>Seçili sayfa farklı</button>}
               </div>}
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-slate-100 p-2" aria-label="Kitap sayfası gezinme">
-                <button type="button" className={iconButton + ' justify-self-start'} disabled={!!busy || activeIndex <= 0}
-                  aria-label="Önceki PDF sayfası" onClick={() => changePage(-1)}><ChevronLeft className="size-5" /><span className="hidden sm:inline">Önceki</span></button>
-                <p aria-live="polite" className="text-center text-sm font-extrabold">Sayfa {activeIndex + 1} / {pages.length}</p>
-                <button type="button" className={iconButton + ' justify-self-end'} disabled={!!busy || activeIndex >= pages.length - 1}
-                  aria-label="Sonraki PDF sayfası" onClick={() => changePage(1)}><span className="hidden sm:inline">Sonraki</span><ChevronRight className="size-5" /></button>
-              </div>
               <ol ref={rail} aria-label="Yatay sayfa şeridi" className="relative flex gap-2 overflow-x-auto overscroll-x-contain rounded-lg border border-slate-200 p-2">
                 {pages.map((page, index) => <li key={page.id} className="shrink-0">
                   <button type="button" disabled={!!busy} onClick={() => setActiveId(page.id)}
