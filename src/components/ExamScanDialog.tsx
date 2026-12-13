@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, Download, ImagePlus, RotateCw, ScanLine, Split, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, Download, ImagePlus, RotateCw, ScanLine, Trash2, X } from 'lucide-react';
 import {
   applyAdjustments, canvasBlob, DEFAULT_ADJUSTMENTS, fingerprint, FULL_CORNERS,
   photoCanvas, rotateCorners, rotateRegion, similar, straighten, validCorners, WHOLE,
@@ -73,10 +73,9 @@ const cornerNames = ['Sol üst', 'Sağ üst', 'Sağ alt', 'Sol alt'];
 const hasManualCrop = (page: ScanPage) => page.aspect === 'a4' ||
   page.corners.some((point, index) => point.x !== FULL_CORNERS[index].x || point.y !== FULL_CORNERS[index].y);
 
-function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: ScanPage; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onSplit: (cut: number) => void; onPage: (delta: -1 | 1) => void }) {
-  const [mode, setMode] = useState<'preview' | 'crop' | 'split'>('preview');
+function CropPreview({ page, onChange, onAspect, onPage }: { page: ScanPage; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onPage: (delta: -1 | 1) => void }) {
+  const [mode, setMode] = useState<'preview' | 'crop'>('preview');
   const [image, setImage] = useState<{ mode: typeof mode; blob: Blob; width: number; height: number; landscape: boolean } | null>(null);
-  const [cut, setCut] = useState(50);
   const [previewError, setPreviewError] = useState('');
   const url = useBlobUrl(image?.mode === mode ? image.blob : null);
   const { file, rotation, region } = page;
@@ -153,7 +152,6 @@ function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: Scan
       <span>Dört noktayı kâğıdın köşelerine getir. Yalnızca «Tam fotoğraf» düğmesi kırpmayı sıfırlar.</span>
       <button type="button" className={button} onClick={() => onAspect(aspect === 'a4' ? 'estimate' : 'a4')} aria-pressed={aspect === 'a4'}>A4 oranıyla düzelt</button>
     </div>}
-    {mode === 'split' && <p className="text-xs text-slate-600">Çizgiyi iki sayfanın tam arasına getir. Onaylamadan fotoğraf bölünmez.</p>}
     <div className={'flex min-h-44 justify-center rounded-xl bg-slate-200 ' + (mode === 'crop' ? 'p-6' : 'p-3 sm:p-4')}>
       {url ? mode === 'preview' ? <div aria-label={image?.landscape ? 'Yatay A4' : 'Dikey A4'}
         className="relative w-full self-center overflow-hidden bg-white shadow-sm [touch-action:pan-y]"
@@ -176,9 +174,8 @@ function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: Scan
         </div>
       </div> : <div ref={frame} className="relative w-full min-w-0 self-center" data-crop-frame
         style={{ maxWidth: (rasterRatio * 54) + 'dvh', aspectRatio: rasterRatio }}>
-        <img src={url} alt={mode === 'crop' ? 'Kırpılacak fotoğraf' : 'İkiye ayrılacak açık kitap fotoğrafı'} draggable={false}
+        <img src={url} alt="Kırpılacak fotoğraf" draggable={false}
           className="pointer-events-none absolute inset-0 block size-full select-none" />
-        {mode === 'split' && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-blue-700 shadow-[0_0_0_1px_white]" style={{ left: cut + '%' }} />}
         {mode === 'crop' && <>
           <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <polygon points={page.corners.map(p => `${p.x * 100},${p.y * 100}`).join(' ')}
@@ -197,19 +194,12 @@ function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: Scan
       </div> : <p role={previewError ? 'alert' : 'status'} className="self-center text-sm text-slate-600">{previewError || 'Önizleme hazırlanıyor…'}</p>}
     </div>
     <div role="group" aria-label="Önizleme seçenekleri"
-      className={'grid items-stretch gap-2 ' + (page.region.width === 1 && page.region.height === 1 ? 'grid-cols-3' : 'grid-cols-2')}>
+      className="grid grid-cols-2 items-stretch gap-2">
       <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
       <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
-      {page.region.width === 1 && page.region.height === 1 && <button type="button" className={button} aria-pressed={mode === 'split'}
-        disabled={hasManualCrop(page)} onClick={() => { setCut(50); setMode('split'); }}><Split className="hidden size-4 shrink-0 sm:block" /> Açık kitap ayır</button>}
       {hasManualCrop(page) && <span className="col-span-full text-xs font-medium text-blue-800">Elle yapılan düzeltme korunuyor</span>}
     </div>
-    {mode === 'split' && image?.mode === 'split' && (image.landscape ? <div className="flex flex-wrap items-end gap-3">
-      <label className="flex min-w-36 flex-1 flex-col gap-1 text-xs font-medium">Ayırma çizgisi · %{cut}
-        <input type="range" min={15} max={85} value={cut} onChange={event => setCut(Number(event.target.value))} />
-      </label>
-      <button type="button" className={primary} onClick={() => onSplit(cut / 100)}>Çizgiden ikiye ayır</button>
-    </div> : <p className="text-xs text-slate-600">Açık kitap fotoğrafı için önce 90° döndürerek yatay konuma getir.</p>)}
+
   </>;
 }
 
@@ -396,34 +386,8 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     });
   }
 
-  function split(page: ScanPage, cut: number) {
-    void run('Çift sayfa ayrılıyor…', async () => {
-      if (hasManualCrop(page)) throw new Error('Sayfayı ayırmak için önce Tam fotoğraf ile elle yaptığın kırpmayı kaldır.');
-      if (!Number.isFinite(cut) || cut < .15 || cut > .85) throw new Error('Ayırma çizgisini yeniden ayarlayın.');
-      const canvas = await photoCanvas(page.file, page.rotation, WHOLE, 500);
-      const landscape = canvas.width > canvas.height;
-      canvas.width = canvas.height = 1;
-      if (!landscape) throw new Error('Çift sayfalı çekimi önce yatay konuma döndürün.');
-      const source = { file: page.file, key: page.key, rotation: page.rotation };
-      const first = await newPage({ ...source, region: { ...WHOLE, width: cut } }, page.number);
-      const second = await newPage({ ...source, region: { ...WHOLE, x: cut, width: 1 - cut } });
-      setPages(current => current.flatMap(item => item.id === page.id
-        ? [first, second].map(half => ({ ...half, adjustments: page.adjustments })) : [item]));
-      setActiveId(first.id);
-    });
-  }
-
   function restoreFullPhoto(page: ScanPage) {
-    if (page.region.width === 1 && page.region.height === 1) {
-      update(page.id, { corners: FULL_CORNERS, aspect: 'estimate' });
-      return;
-    }
-    void run('Tam fotoğraf geri getiriliyor…', async () => {
-      const full = await newPage({ file: page.file, key: page.key, rotation: page.rotation, region: WHOLE }, '', page.id);
-      setPages(current => current.flatMap(item => item.id === page.id
-        ? [{ ...full, adjustments: page.adjustments }] : item.key === page.key ? [] : [item]));
-      setStatus({ text: 'Ayrılan parçalar yerine tam fotoğraf geri getirildi.' });
-    });
+    update(page.id, { corners: FULL_CORNERS, aspect: 'estimate' });
   }
 
   function download() {
@@ -485,7 +449,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
         {active && open && <section className="mx-auto max-w-3xl" aria-label="Seçili PDF sayfasının önizlemesi">
           <fieldset disabled={!!busy} className="space-y-2">
             <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })}
-              onAspect={aspect => update(active.id, { aspect })} onSplit={cut => split(active, cut)} onPage={changePage} />
+              onAspect={aspect => update(active.id, { aspect })} onPage={changePage} />
           </fieldset>
         </section>}
         <div role="group" aria-label="Fotoğraf ekleme seçenekleri" className="mx-auto grid max-w-3xl grid-cols-2 items-stretch gap-2">
@@ -499,7 +463,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           }} />
           <button type="button" className={primary} disabled={!!busy} onClick={() => camera.current?.click()}><Camera className="size-4 shrink-0" /> Fotoğraf çek</button>
           <button type="button" className={button} disabled={!!busy} onClick={() => gallery.current?.click()}><ImagePlus className="size-4 shrink-0" /> Fotoğraf ekle</button>
-          <p className="col-span-2 text-xs text-slate-600">Fotoğraflar kırpılmadan eklenir. Açık kitabı istersen çizgiyle ayır.</p>
+          <p className="col-span-2 text-xs text-slate-600">Her fotoğraf, kırpılmadan tek bir PDF sayfası olarak eklenir.</p>
         </div>
         {busy && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{busy}</p>}
         {status && <p role={status.error ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${status.error ? 'bg-red-50 text-red-800' : 'bg-slate-100 text-slate-700'}`}>{status.text}</p>}
@@ -566,7 +530,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                       })} />
                   </label>
                   <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4 shrink-0" /> 90° döndür</button>
-                  <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>{active.region.width < 1 || active.region.height < 1 ? "Ayırmayı geri al" : "Tam fotoğraf"}</button>
+                  <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>Tam fotoğraf</button>
                 </div>
                 <div role="group" className="grid grid-cols-3 items-stretch gap-2" aria-label="Seçili sayfanın sırası">
                   <button type="button" className={iconButton} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3 shrink-0" /> Sırada öne al</button>

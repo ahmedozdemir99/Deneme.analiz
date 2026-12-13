@@ -89,17 +89,11 @@ mkdirSync(out,{recursive:true});
       const original=await download('tam-'+width+'.pdf');
       assert.equal(original.getPageCount(),3);
       assert.deepEqual(original.getPages().map(p=>p.getWidth()>p.getHeight()),[false,true,false]);
-      await dialog.getByRole('button',{name:'Açık kitap ayır'}).click();
-      await dialog.getByRole('slider',{name:/Ayırma çizgisi/}).fill('55');
-      await dialog.getByRole('button',{name:'Çizgiden ikiye ayır'}).click();
-      await dialog.getByText('4 sayfa',{exact:true}).waitFor();
-      const split=await download('ayrik-'+width+'.pdf');
-      assert.equal(split.getPageCount(),4);
-      await dialog.getByRole('button',{name:'Ayırmayı geri al'}).click();
-      await dialog.getByText('3 sayfa',{exact:true}).waitFor();
-      const restored=await download('birlesik-'+width+'.pdf');
-      assert.equal(restored.getPageCount(),3);
-      assert(restored.getPage(1).getWidth()>restored.getPage(1).getHeight());
+      assert.equal(await dialog.getByRole('button',{name:/açık kitap ayır|ikiye ayır/i}).count(),0);
+      await dialog.getByRole('button',{name:'Önceki PDF sayfası',exact:true}).click();
+      await dialog.getByText('Sayfa 1 / 3',{exact:true}).waitFor();
+      await dialog.getByRole('button',{name:'Sonraki PDF sayfası',exact:true}).click();
+      await dialog.getByLabel('Yatay A4').waitFor();
       await page.screenshot({path:out+'/onizleme-'+width+'.png'});
       const clear=dialog.getByRole('button',{name:'Tüm fotoğrafları temizle'});
       await clear.click();
@@ -164,7 +158,7 @@ mkdirSync(out,{recursive:true});
         }
         await dialog.getByRole('button',{name:'A4 oranıyla düzelt'}).click();
         const styles=await Promise.all(names.map(n=>dialog.getByRole('button',{name:n+' kırpma köşesi'}).getAttribute('style')));
-        assert(await dialog.getByRole('button',{name:'Açık kitap ayır'}).isDisabled());
+        assert.equal(await dialog.getByRole('button',{name:'Açık kitap ayır'}).count(),0);
         await dialog.locator('input[type=file][multiple]').setInputFiles(await file(900,800,0,9));
         await dialog.getByText('1 sayfa eklendi.',{exact:true}).waitFor();
         await dialog.getByRole('button',{name:'Sonraki PDF sayfası',exact:true}).click();
@@ -181,7 +175,7 @@ mkdirSync(out,{recursive:true});
         assert.equal(geometry.getPageCount(),1);
       }
       await page.close();
-      console.log('PASS: whole photo, A4 orientation, deliberate split, restore',width);
+      console.log('PASS: whole photo, sideways navigation, manual crop, no split',width);
     }
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
