@@ -216,6 +216,7 @@ function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: Scan
 export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const rail = useRef<HTMLOListElement>(null);
+  const revealImported = useRef(false);
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const next = useRef(1);
@@ -237,6 +238,13 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     const target = pages[activeIndex + delta];
     if (target) selectPage(target.id);
   }
+
+  useEffect(() => {
+    if (!open || !active?.id || !revealImported.current) return;
+    revealImported.current = false;
+    const frame = window.requestAnimationFrame(() => dialog.current?.scrollTo({ top: 0, behavior: 'auto' }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, pages.length, active?.id]);
 
   useEffect(() => {
     const strip = rail.current;
@@ -317,6 +325,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           failed.push(file.name);
         }
       }
+      if (added.length) revealImported.current = true;
       setPages(current => [...current, ...added]);
       if (!active && added.length) setActiveId(added[0].id);
       const messages = [`${added.length} sayfa eklendi.`];

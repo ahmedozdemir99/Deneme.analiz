@@ -31,12 +31,14 @@ mkdirSync(out,{recursive:true});
         ctx.fillRect(16,h-25,w-32,7);
         return canvas.toDataURL('image/png').split(',')[1];
       },[w,h,pattern,index]).then(data=>({name:index+'.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')}));
+      await dialog.getByRole('button',{name:'Fotoğraf ekle',exact:true}).focus();
       await dialog.locator('input[type=file][multiple]').setInputFiles(await Promise.all([
         file(780,1100,0,1),file(1300,720,1,2),file(600,1530,1,3)
       ]));
       await dialog.getByText('3 sayfa eklendi.',{exact:true}).waitFor({timeout:15000});
       const canvas = dialog.getByRole('img',{name:'PDF sayfasının tam önizlemesi'});
       await canvas.waitFor();
+      assert(await dialog.evaluate(el=>el.scrollTop<2),'first imported preview is immediately visible');
       const firstPreview = await canvas.boundingBox();
       const beforeTools = await dialog.getByRole('button',{name:'Fotoğraf ekle',exact:true}).boundingBox();
       const bookHeader = await dialog.getByText('Sayfa 1 / 3',{exact:true}).boundingBox();
