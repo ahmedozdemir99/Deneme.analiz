@@ -2,7 +2,6 @@ export type Point = { x: number; y: number };
 export type Corners = [Point, Point, Point, Point];
 export type Region = { x: number; y: number; width: number; height: number };
 export type Rotation = 0 | 90 | 180 | 270;
-export type ScanMode = 'auto' | 'single' | 'spread';
 export type Adjustments = { light: number; contrast: number; sharpness: number };
 
 export const DEFAULT_ADJUSTMENTS: Adjustments = { light: 28, contrast: 12, sharpness: 22 };
@@ -49,95 +48,12 @@ export async function photoCanvas(file: File, rotation: Rotation, region: Region
   }
 }
 
-export function splitRegions(canvas: HTMLCanvasElement): [Region, Region] {
-  const { width, height } = canvas;
-  const { data } = context(canvas).getImageData(0, 0, width, height);
-  let bestScore = Infinity;
-  let seam = width * .5;
-  for (let x = Math.round(width * .43); x <= width * .57; x++) {
-    let darkness = 0;
-    for (let y = Math.floor(height * .12); y < height * .9; y += 3) {
-      const index = (y * width + x) * 4;
-      darkness += luma(data, index);
-    }
-    const score = darkness / height + 160 * Math.abs(x / width - .5);
-    if (score < bestScore) {
-      seam = x;
-      bestScore = score;
-    }
-  }
-  const cut = seam / width;
-  return [{ ...WHOLE, width: cut }, { ...WHOLE, x: cut, width: 1 - cut }];
-}
-
-function fitLine(points: Point[]) {
-  function fit(samples: Point[]) {
-    const meanX = samples.reduce((sum, p) => sum + p.x, 0) / samples.length;
-    const meanY = samples.reduce((sum, p) => sum + p.y, 0) / samples.length;
-    const spread = samples.reduce((sum, p) => sum + (p.x - meanX) ** 2, 0);
-    const slope = spread > 0 ? samples.reduce((sum, p) => sum + (p.x - meanX) * (p.y - meanY), 0) / spread : 0;
-    return { slope, offset: meanY - slope * meanX };
-  }
-  if (points.length < 8) return null;
-  const first = fit(points);
-  const ranked = points.map(p => ({ p, error: Math.abs(p.y - first.offset - first.slope * p.x) }))
-    .sort((a, b) => a.error - b.error);
-  return fit(ranked.slice(0, Math.ceil(ranked.length * .78)).map(entry => entry.p));
-}
-
 export function validCorners(corners: Corners) {
   return corners.every((a, index) => {
     const b = corners[(index + 1) % 4];
     const c = corners[(index + 2) % 4];
     return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > .016;
   });
-}
-
-export function detectCorners(canvas: HTMLCanvasElement): Corners {
-  const { width, height } = canvas;
-  const { data } = context(canvas).getImageData(0, 0, width, height);
-  const center: number[] = [];
-  for (let y = Math.ceil(height * .34); y < height * .72; y += 3) {
-    for (let x = Math.ceil(width * .26); x < width * .74; x += 3) center.push(luma(data, (y * width + x) * 4));
-  }
-  if (center.length < 4) return FULL_CORNERS;
-  center.sort((a, b) => a - b);
-  const cutoff = Math.max(84, center[Math.floor(center.length * .67)] - 37);
-  const paper = (x: number, y: number) => {
-    const i = (y * width + x) * 4;
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    return luma(data, i) > cutoff && Math.max(r, g, b) - Math.min(r, g, b) < 54;
-  };
-
-  function trace(length: number, depth: number, horizontal: boolean, reverse: boolean) {
-    const points: Point[] = [];
-    for (let along = Math.floor(length * .15); along < length * .85; along += 2) {
-      let run = 0;
-      for (let inset = 0; inset < depth * .29; inset++) {
-        const cross = reverse ? depth - 1 - inset : inset;
-        run = (horizontal ? paper(along, cross) : paper(cross, along)) ? run + 1 : 0;
-        if (run === 5) {
-          points.push({ x: along, y: reverse ? cross + 4 : cross - 4 });
-          break;
-        }
-      }
-    }
-    return fitLine(points);
-  }
-
-  const top = trace(width, height, true, false) ?? { offset: 0, slope: 0 };
-  const bottom = trace(width, height, true, true) ?? { offset: height - 1, slope: 0 };
-  const left = trace(height, width, false, false) ?? { offset: 0, slope: 0 };
-  const right = trace(height, width, false, true) ?? { offset: width - 1, slope: 0 };
-  const corner = (row: typeof top, column: typeof left) => {
-    const denominator = 1 - row.slope * column.slope;
-    const x = (column.offset + column.slope * row.offset) / denominator;
-    return { x: clamp(x / (width - 1)), y: clamp((row.offset + row.slope * x) / (height - 1)) };
-  };
-  const result: Corners = [corner(top, left), corner(top, right), corner(bottom, right), corner(bottom, left)];
-  const content = result.every(({ x, y }, index) => Math.abs(x - FULL_CORNERS[index].x) < .24 &&
-    Math.abs(y - FULL_CORNERS[index].y) < .22);
-  return content && validCorners(result) ? result : FULL_CORNERS;
 }
 
 export function straighten(source: HTMLCanvasElement, corners: Corners) {

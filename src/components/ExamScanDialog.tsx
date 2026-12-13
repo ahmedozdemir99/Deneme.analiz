@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowDown, ArrowUp, Camera, Download, ImagePlus, RotateCw, ScanLine, Split, Trash2, X } from 'lucide-react';
 import {
-  applyAdjustments, canvasBlob, DEFAULT_ADJUSTMENTS, detectCorners, fingerprint, FULL_CORNERS,
-  photoCanvas, rotateCorners, rotateRegion, similar, splitRegions, straighten, validCorners, WHOLE,
-  type Adjustments, type Corners, type Fingerprint, type Region, type Rotation, type ScanMode,
+  applyAdjustments, canvasBlob, DEFAULT_ADJUSTMENTS, fingerprint, FULL_CORNERS,
+  photoCanvas, rotateCorners, rotateRegion, similar, straighten, validCorners, WHOLE,
+  type Adjustments, type Corners, type Fingerprint, type Region, type Rotation,
 } from '../utils/examScan';
 
 type ScanPage = {
@@ -70,10 +70,11 @@ async function renderPage(page: ScanPage, edge: number, adjust = true) {
 
 const cornerNames = ['Sol üst', 'Sağ üst', 'Sağ alt', 'Sol alt'];
 
-function CropPreview({ page, onChange }: { page: ScanPage; onChange: (corners: Corners) => void }) {
-  const [mode, setMode] = useState<'preview' | 'crop'>('preview');
-  const [image, setImage] = useState<Blob | null>(null);
-  const url = useBlobUrl(image);
+function CropPreview({ page, onChange, onSplit }: { page: ScanPage; onChange: (corners: Corners) => void; onSplit: (cut: number) => void }) {
+  const [mode, setMode] = useState<'preview' | 'crop' | 'split'>('preview');
+  const [image, setImage] = useState<{ mode: typeof mode; blob: Blob; landscape: boolean } | null>(null);
+  const [cut, setCut] = useState(50);
+  const url = useBlobUrl(image?.mode === mode ? image.blob : null);
   const { file, rotation, region } = page;
   const previewCorners = mode === 'preview' ? page.corners : null;
   const previewAdjustments = mode === 'preview' ? page.adjustments : null;
@@ -85,9 +86,10 @@ function CropPreview({ page, onChange }: { page: ScanPage; onChange: (corners: C
         const original = await photoCanvas(file, rotation, region, 850);
         const canvas = previewCorners ? straighten(original, previewCorners) : original;
         if (previewAdjustments) applyAdjustments(canvas, previewAdjustments);
+        const landscape = canvas.width > canvas.height;
         const blob = await canvasBlob(canvas, .9);
         canvas.width = canvas.height = original.width = original.height = 1;
-        if (current) setImage(blob);
+        if (current) setImage({ mode, blob, landscape });
       } catch {
         if (current) setImage(null);
       }
@@ -123,11 +125,19 @@ function CropPreview({ page, onChange }: { page: ScanPage; onChange: (corners: C
     <div className="flex flex-wrap gap-2">
       <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
       <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
+      {page.region.width === 1 && page.region.height === 1 && <button type="button" className={button} aria-pressed={mode === 'split'} onClick={() => { setCut(50); setMode('split'); }}><Split className="size-4" /> Açık kitap ayır</button>}
     </div>
+    {mode === 'crop' && <p className="text-xs text-slate-600">Yalnızca seçtiğin köşelerin dışı kırpılır. Soruları ve şekilleri çizginin içinde bırak.</p>}
+    {mode === 'split' && <p className="text-xs text-slate-600">Çizgiyi iki sayfanın tam arasına getir. Ayırmayı onaylamadan fotoğraf bölünmez.</p>}
     <div className="flex min-h-64 justify-center rounded-xl bg-slate-200 p-4">
-      {url ? <div ref={frame} className="relative self-center">
-        <img src={url} alt={mode === 'crop' ? 'Kırpılacak fotoğraf' : 'Düzeltilmiş deneme sayfası'} draggable={false}
+      {url ? mode === 'preview' ? <div aria-label={image?.landscape ? 'Yatay A4' : 'Dikey A4'}
+        className="grid max-w-full place-items-center overflow-hidden bg-white p-[1.35%] shadow-sm"
+        style={{ width: image?.landscape ? 'min(100%, 78dvh)' : 'min(100%, 39dvh)', aspectRatio: image?.landscape ? '297 / 210' : '210 / 297' }}>
+        <img src={url} alt="PDF sayfasının tam önizlemesi" draggable={false} className="block size-full min-h-0 min-w-0 object-contain" />
+      </div> : <div ref={frame} className="relative self-center">
+        <img src={url} alt={mode === 'crop' ? 'Kırpılacak fotoğraf' : 'İkiye ayrılacak açık kitap fotoğrafı'} draggable={false}
           className="block max-h-[55dvh] max-w-full rounded-sm" />
+        {mode === 'split' && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-blue-700 shadow-[0_0_0_1px_white]" style={{ left: cut + '%' }} />}
         {mode === 'crop' && <>
           <div className="pointer-events-none absolute inset-0 bg-blue-500/15" style={{
             clipPath: 'polygon(' + page.corners.map(p => `${p.x * 100}% ${p.y * 100}%`).join(',') + ')',
@@ -141,6 +151,12 @@ function CropPreview({ page, onChange }: { page: ScanPage; onChange: (corners: C
         </>}
       </div> : <p className="self-center text-sm text-slate-600">Önizleme hazırlanıyor…</p>}
     </div>
+    {mode === 'split' && image?.mode === 'split' && (image.landscape ? <div className="flex flex-wrap items-end gap-3">
+      <label className="flex min-w-36 flex-1 flex-col gap-1 text-xs font-medium">Ayırma çizgisi · %{cut}
+        <input type="range" min={15} max={85} value={cut} onChange={event => setCut(Number(event.target.value))} />
+      </label>
+      <button type="button" className={primary} onClick={() => onSplit(cut / 100)}>Çizgiden ikiye ayır</button>
+    </div> : <p className="text-xs text-slate-600">Açık kitap fotoğrafı için önce 90° döndürerek yatay konuma getir.</p>)}
   </>;
 }
 
@@ -152,7 +168,6 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const operation = useRef(false);
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [activeId, setActiveId] = useState<number>();
-  const [mode, setMode] = useState<ScanMode>('auto');
   const [name, setName] = useState('Deneme kitapçığı');
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState<Status>();
@@ -192,12 +207,13 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
 
   async function newPage(source: PageSource, number = '', id = next.current++): Promise<ScanPage> {
     const canvas = await photoCanvas(source.file, source.rotation, source.region, 530);
-    const corners = detectCorners(canvas);
-    const corrected = straighten(canvas, corners);
-    const print = fingerprint(corrected);
-    const thumb = await canvasBlob(corrected, .78);
-    canvas.width = canvas.height = corrected.width = corrected.height = 1;
-    return { ...source, id, corners, print, number, thumbnail: thumb, reviewed: false, adjustments: DEFAULT_ADJUSTMENTS };
+    try {
+      const print = fingerprint(canvas);
+      const thumbnail = await canvasBlob(canvas, .78);
+      return { ...source, id, corners: FULL_CORNERS, print, number, thumbnail, reviewed: false, adjustments: DEFAULT_ADJUSTMENTS };
+    } finally {
+      canvas.width = canvas.height = 1;
+    }
   }
 
   function importFiles(files: File[]) {
@@ -217,13 +233,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
             exactMatches++;
             continue;
           }
-          const probe = await photoCanvas(file, 0, WHOLE, 420);
-          const isSpread = mode === 'spread' || (mode === 'auto' && probe.width / probe.height >= 1.24);
-          const regions = isSpread ? splitRegions(probe) : [WHOLE];
-          probe.width = probe.height = 1;
-          const prepared: ScanPage[] = [];
-          for (const region of regions) prepared.push(await newPage({ file, key, rotation: 0, region }));
-          added.push(...prepared);
+          added.push(await newPage({ file, key, rotation: 0, region: WHOLE }));
           seen.add(key);
         } catch {
           failed.push(file.name);
@@ -299,20 +309,31 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     });
   }
 
-  function split(page: ScanPage) {
+  function split(page: ScanPage, cut: number) {
     void run('Çift sayfa ayrılıyor…', async () => {
-      const source = await photoCanvas(page.file, page.rotation, page.region, 500);
-      if (source.width <= source.height) throw new Error('Çift sayfalı çekimi önce yatay konuma döndürün.');
-      const regions = splitRegions(source);
-      source.width = source.height = 1;
-      const children: ScanPage[] = [];
-      for (const half of regions) {
-        const region = { ...page.region, x: page.region.x + half.x * page.region.width,
-          width: half.width * page.region.width };
-        children.push(await newPage({ file: page.file, key: page.key, rotation: page.rotation, region }));
-      }
-      setPages(current => current.flatMap(item => item.id === page.id ? children : [item]));
-      setActiveId(children[0].id);
+      if (!Number.isFinite(cut) || cut < .15 || cut > .85) throw new Error('Ayırma çizgisini yeniden ayarlayın.');
+      const canvas = await photoCanvas(page.file, page.rotation, WHOLE, 500);
+      const landscape = canvas.width > canvas.height;
+      canvas.width = canvas.height = 1;
+      if (!landscape) throw new Error('Çift sayfalı çekimi önce yatay konuma döndürün.');
+      const source = { file: page.file, key: page.key, rotation: page.rotation };
+      const first = await newPage({ ...source, region: { ...WHOLE, width: cut } }, page.number);
+      const second = await newPage({ ...source, region: { ...WHOLE, x: cut, width: 1 - cut } });
+      setPages(current => current.flatMap(item => item.id === page.id ? [first, second] : [item]));
+      setActiveId(first.id);
+    });
+  }
+
+  function restoreFullPhoto(page: ScanPage) {
+    if (page.region.width === 1 && page.region.height === 1) {
+      update(page.id, { corners: FULL_CORNERS });
+      return;
+    }
+    void run('Tam fotoğraf geri getiriliyor…', async () => {
+      const full = await newPage({ file: page.file, key: page.key, rotation: page.rotation, region: WHOLE }, '', page.id);
+      setPages(current => current.flatMap(item => item.id === page.id
+        ? [{ ...full, adjustments: page.adjustments }] : item.key === page.key ? [] : [item]));
+      setStatus({ text: 'Ayrılan parçalar yerine tam fotoğraf geri getirildi.' });
     });
   }
 
@@ -368,14 +389,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           }} />
           <button type="button" className={primary} disabled={!!busy} onClick={() => camera.current?.click()}><Camera className="size-4" /> Fotoğraf çek</button>
           <button type="button" className={button} disabled={!!busy} onClick={() => gallery.current?.click()}><ImagePlus className="size-4" /> Fotoğraf ekle</button>
-          <label className="ml-1 flex flex-col gap-1 text-xs font-medium">
-            Çekim türü
-            <select className="min-h-10 rounded-lg border border-slate-200 bg-white px-2" value={mode} disabled={!!busy} onChange={event => setMode(event.target.value as ScanMode)}>
-              <option value="auto">Otomatik</option>
-              <option value="single">Tek sayfa</option>
-              <option value="spread">Çift sayfa</option>
-            </select>
-          </label>
+          <p className="text-xs text-slate-600">Fotoğraflar kırpılmadan eklenir. Açık kitabı istersen çizgiyle ayır.</p>
         </div>
         {busy && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{busy}</p>}
         {status && <p role={status.error ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${status.error ? 'bg-red-50 text-red-800' : 'bg-slate-100 text-slate-700'}`}>{status.text}</p>}
@@ -429,10 +443,9 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                       })} />
                   </label>
                   <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4" /> 90° döndür</button>
-                  <button type="button" className={button} onClick={() => split(active)}><Split className="size-4" /> İkiye ayır</button>
-                  <button type="button" className={button} onClick={() => update(active.id, { corners: FULL_CORNERS })}>Tam fotoğraf</button>
+                  <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>{active.region.width < 1 || active.region.height < 1 ? "Ayırmayı geri al" : "Tam fotoğraf"}</button>
                 </div>
-                {open && <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })} />}
+                {open && <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })} onSplit={cut => split(active, cut)} />}
                 <div className="grid gap-3 sm:grid-cols-3">
                   {([['light', 'Işık dengeleme'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
                     <label key={key} className="flex flex-col gap-1 text-xs font-medium">
