@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowDown, ArrowUp, Camera, Download, ImagePlus, RotateCw, ScanLine, Split, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, Download, ImagePlus, RotateCw, ScanLine, Split, Trash2, X } from 'lucide-react';
 import {
   applyAdjustments, canvasBlob, DEFAULT_ADJUSTMENTS, fingerprint, FULL_CORNERS,
   photoCanvas, rotateCorners, rotateRegion, similar, straighten, validCorners, WHOLE,
-  type Adjustments, type Corners, type Fingerprint, type Region, type Rotation,
+  type Adjustments, type Corners, type Fingerprint, type PageAspect, type Region, type Rotation,
 } from '../utils/examScan';
 
 type ScanPage = {
@@ -13,6 +13,7 @@ type ScanPage = {
   rotation: Rotation;
   region: Region;
   corners: Corners;
+  aspect: PageAspect;
   adjustments: Adjustments;
   number: string;
   print: Fingerprint;
@@ -60,7 +61,7 @@ async function imageKey(file: File) {
 async function renderPage(page: ScanPage, edge: number, adjust = true) {
   const original = await photoCanvas(page.file, page.rotation, page.region, edge);
   try {
-    const corrected = straighten(original, page.corners);
+    const corrected = straighten(original, page.corners, page.aspect);
     if (adjust) applyAdjustments(corrected, page.adjustments);
     return corrected;
   } finally {
@@ -69,33 +70,50 @@ async function renderPage(page: ScanPage, edge: number, adjust = true) {
 }
 
 const cornerNames = ['Sol üst', 'Sağ üst', 'Sağ alt', 'Sol alt'];
+const hasManualCrop = (page: ScanPage) => page.aspect === 'a4' ||
+  page.corners.some((point, index) => point.x !== FULL_CORNERS[index].x || point.y !== FULL_CORNERS[index].y);
 
-function CropPreview({ page, onChange, onSplit }: { page: ScanPage; onChange: (corners: Corners) => void; onSplit: (cut: number) => void }) {
+function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: ScanPage; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onSplit: (cut: number) => void; onPage: (delta: -1 | 1) => void }) {
   const [mode, setMode] = useState<'preview' | 'crop' | 'split'>('preview');
-  const [image, setImage] = useState<{ mode: typeof mode; blob: Blob; landscape: boolean } | null>(null);
+  const [image, setImage] = useState<{ mode: typeof mode; blob: Blob; width: number; height: number; landscape: boolean } | null>(null);
   const [cut, setCut] = useState(50);
+  const [previewError, setPreviewError] = useState('');
   const url = useBlobUrl(image?.mode === mode ? image.blob : null);
   const { file, rotation, region } = page;
   const previewCorners = mode === 'preview' ? page.corners : null;
   const previewAdjustments = mode === 'preview' ? page.adjustments : null;
   const frame = useRef<HTMLDivElement>(null);
+  const grab = useRef<{ x: number; y: number; pointer: number } | undefined>(undefined);
+  const swipe = useRef<{ x: number; y: number; pointer: number } | undefined>(undefined);
+  const aspect = page.aspect;
+  const rasterRatio = image ? image.width / image.height : 1;
   useEffect(() => {
     let current = true;
     const timer = window.setTimeout(async () => {
+      let original: HTMLCanvasElement | undefined;
+      let canvas: HTMLCanvasElement | undefined;
       try {
-        const original = await photoCanvas(file, rotation, region, 850);
-        const canvas = previewCorners ? straighten(original, previewCorners) : original;
+        original = await photoCanvas(file, rotation, region, 975);
+        canvas = previewCorners ? straighten(original, previewCorners, aspect) : original;
         if (previewAdjustments) applyAdjustments(canvas, previewAdjustments);
-        const landscape = canvas.width > canvas.height;
-        const blob = await canvasBlob(canvas, .9);
-        canvas.width = canvas.height = original.width = original.height = 1;
-        if (current) setImage({ mode, blob, landscape });
-      } catch {
-        if (current) setImage(null);
+        const { width, height } = canvas;
+        const blob = await canvasBlob(canvas, .92);
+        if (current) {
+          setImage({ mode, blob, width, height, landscape: width > height });
+          setPreviewError('');
+        }
+      } catch (error) {
+        if (current) {
+          setImage(null);
+          setPreviewError(error instanceof Error ? error.message : 'Önizleme hazırlanamadı.');
+        }
+      } finally {
+        if (canvas) canvas.width = canvas.height = 1;
+        if (original) original.width = original.height = 1;
       }
     }, mode === 'crop' ? 0 : 85);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [mode, file, rotation, region, previewCorners, previewAdjustments]);
+  }, [mode, file, rotation, region, previewCorners, previewAdjustments, aspect]);
 
   function move(index: number, x: number, y: number) {
     const corners = page.corners.map((point, i) => i === index
@@ -103,11 +121,20 @@ function CropPreview({ page, onChange, onSplit }: { page: ScanPage; onChange: (c
     if (validCorners(corners)) onChange(corners);
   }
 
-  function onPointer(index: number, event: PointerEvent<HTMLButtonElement>) {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+  function startCorner(index: number, event: PointerEvent<HTMLButtonElement>) {
     const bounds = frame.current?.getBoundingClientRect();
-    if (bounds) move(index, (event.clientX - bounds.left) / bounds.width,
-      (event.clientY - bounds.top) / bounds.height);
+    if (!bounds || !bounds.width || !bounds.height || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = page.corners[index];
+    grab.current = { x: event.clientX - (bounds.left + point.x * bounds.width), y: event.clientY - (bounds.top + point.y * bounds.height), pointer: event.pointerId };
+  }
+
+  function onPointer(index: number, event: PointerEvent<HTMLButtonElement>) {
+    const offset = grab.current;
+    if (!offset || offset.pointer !== event.pointerId || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const bounds = frame.current?.getBoundingClientRect();
+    if (bounds?.width && bounds.height) move(index, (event.clientX - bounds.left - offset.x) / bounds.width,
+      (event.clientY - bounds.top - offset.y) / bounds.height);
   }
 
   function onKey(index: number, event: KeyboardEvent<HTMLButtonElement>) {
@@ -125,31 +152,56 @@ function CropPreview({ page, onChange, onSplit }: { page: ScanPage; onChange: (c
     <div className="flex flex-wrap gap-2">
       <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
       <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
-      {page.region.width === 1 && page.region.height === 1 && <button type="button" className={button} aria-pressed={mode === 'split'} onClick={() => { setCut(50); setMode('split'); }}><Split className="size-4" /> Açık kitap ayır</button>}
+      {page.region.width === 1 && page.region.height === 1 && <button type="button" className={button} aria-pressed={mode === 'split'}
+        disabled={hasManualCrop(page)} onClick={() => { setCut(50); setMode('split'); }}><Split className="size-4" /> Açık kitap ayır</button>}
+      {hasManualCrop(page) && <span className="self-center text-xs font-medium text-blue-800">Elle yapılan düzeltme korunuyor</span>}
     </div>
-    {mode === 'crop' && <p className="text-xs text-slate-600">Yalnızca seçtiğin köşelerin dışı kırpılır. Soruları ve şekilleri çizginin içinde bırak.</p>}
-    {mode === 'split' && <p className="text-xs text-slate-600">Çizgiyi iki sayfanın tam arasına getir. Ayırmayı onaylamadan fotoğraf bölünmez.</p>}
-    <div className="flex min-h-64 justify-center rounded-xl bg-slate-200 p-4">
+    {mode === 'crop' && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+      <span>Dört noktayı kâğıdın köşelerine getir. Yalnızca «Tam fotoğraf» düğmesi kırpmayı sıfırlar.</span>
+      <button type="button" className={button} onClick={() => onAspect(aspect === 'a4' ? 'estimate' : 'a4')} aria-pressed={aspect === 'a4'}>A4 oranıyla düzelt</button>
+    </div>}
+    {mode === 'split' && <p className="text-xs text-slate-600">Çizgiyi iki sayfanın tam arasına getir. Onaylamadan fotoğraf bölünmez.</p>}
+    <div className={'flex min-h-44 justify-center rounded-xl bg-slate-200 ' + (mode === 'crop' ? 'p-6' : 'p-3 sm:p-4')}>
       {url ? mode === 'preview' ? <div aria-label={image?.landscape ? 'Yatay A4' : 'Dikey A4'}
-        className="grid max-w-full place-items-center overflow-hidden bg-white p-[1.35%] shadow-sm"
-        style={{ width: image?.landscape ? 'min(100%, 78dvh)' : 'min(100%, 39dvh)', aspectRatio: image?.landscape ? '297 / 210' : '210 / 297' }}>
-        <img src={url} alt="PDF sayfasının tam önizlemesi" draggable={false} className="block size-full min-h-0 min-w-0 object-contain" />
-      </div> : <div ref={frame} className="relative self-center">
+        className="relative w-full self-center overflow-hidden bg-white shadow-sm [touch-action:pan-y]"
+        style={{ maxWidth: image?.landscape ? '77dvh' : '39dvh', aspectRatio: image?.landscape ? '297 / 210' : '210 / 297' }}
+        onPointerDown={event => {
+          if (event.pointerType !== 'touch') return;
+          swipe.current = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerCancel={() => { swipe.current = undefined; }}
+        onPointerUp={event => {
+          const start = swipe.current;
+          swipe.current = undefined;
+          if (!start || start.pointer !== event.pointerId) return;
+          const dx = event.clientX - start.x, dy = event.clientY - start.y;
+          if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.45) onPage(dx < 0 ? 1 : -1);
+        }}>
+        <div className="pointer-events-none absolute inset-[2%] grid place-items-center">
+          <img src={url} alt="PDF sayfasının tam önizlemesi" draggable={false} className="size-full object-contain" />
+        </div>
+      </div> : <div ref={frame} className="relative w-full min-w-0 self-center" data-crop-frame
+        style={{ maxWidth: (rasterRatio * 54) + 'dvh', aspectRatio: rasterRatio }}>
         <img src={url} alt={mode === 'crop' ? 'Kırpılacak fotoğraf' : 'İkiye ayrılacak açık kitap fotoğrafı'} draggable={false}
-          className="block max-h-[55dvh] max-w-full rounded-sm" />
+          className="pointer-events-none absolute inset-0 block size-full select-none" />
         {mode === 'split' && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-blue-700 shadow-[0_0_0_1px_white]" style={{ left: cut + '%' }} />}
         {mode === 'crop' && <>
-          <div className="pointer-events-none absolute inset-0 bg-blue-500/15" style={{
-            clipPath: 'polygon(' + page.corners.map(p => `${p.x * 100}% ${p.y * 100}%`).join(',') + ')',
-          }} />
+          <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <polygon points={page.corners.map(p => `${p.x * 100},${p.y * 100}`).join(' ')}
+              fill="rgba(37,99,235,.08)" stroke="#1760df" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          </svg>
           {page.corners.map((point, index) => <button key={index} type="button" aria-label={cornerNames[index] + ' kırpma köşesi'}
             onKeyDown={event => onKey(index, event)}
-            onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
+            onPointerDown={event => startCorner(index, event)}
             onPointerMove={event => onPointer(index, event)}
-            className="absolute size-7 -translate-x-1/2 -translate-y-1/2 cursor-move touch-none rounded-full border-2 border-white bg-blue-700 shadow-md"
-            style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} />)}
+            onLostPointerCapture={() => { grab.current = undefined; }}
+            className="absolute grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-move touch-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-blue-700"
+            style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}>
+            <span aria-hidden="true" className="pointer-events-none size-3.5 rounded-full border-2 border-white bg-blue-700 shadow-[0_0_0_1px_#1d4ed8]" />
+          </button>)}
         </>}
-      </div> : <p className="self-center text-sm text-slate-600">Önizleme hazırlanıyor…</p>}
+      </div> : <p role={previewError ? 'alert' : 'status'} className="self-center text-sm text-slate-600">{previewError || 'Önizleme hazırlanıyor…'}</p>}
     </div>
     {mode === 'split' && image?.mode === 'split' && (image.landscape ? <div className="flex flex-wrap items-end gap-3">
       <label className="flex min-w-36 flex-1 flex-col gap-1 text-xs font-medium">Ayırma çizgisi · %{cut}
@@ -162,6 +214,7 @@ function CropPreview({ page, onChange, onSplit }: { page: ScanPage; onChange: (c
 
 export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const rail = useRef<HTMLOListElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const next = useRef(1);
@@ -173,6 +226,22 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const [status, setStatus] = useState<Status>();
   const [confirmClear, setConfirmClear] = useState(false);
   const active = pages.find(p => p.id === activeId) ?? pages[0];
+  const activeIndex = active ? pages.indexOf(active) : -1;
+  function changePage(delta: -1 | 1) {
+    if (operation.current) return;
+    const target = pages[activeIndex + delta];
+    if (target) setActiveId(target.id);
+  }
+
+  useEffect(() => {
+    const strip = rail.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!strip || !selected) return;
+    const parent = strip.getBoundingClientRect(), child = selected.getBoundingClientRect();
+    if (child.left < parent.left + 6 || child.right > parent.right - 6) {
+      strip.scrollLeft += child.left + child.width / 2 - (parent.left + parent.width / 2);
+    }
+  }, [active?.id, activeIndex, pages.length]);
 
   useEffect(() => {
     if (open && !dialog.current?.open) dialog.current?.showModal();
@@ -214,7 +283,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     try {
       const print = fingerprint(canvas);
       const thumbnail = await canvasBlob(canvas, .78);
-      return { ...source, id, corners: FULL_CORNERS, print, number, thumbnail, reviewed: false, adjustments: DEFAULT_ADJUSTMENTS };
+      return { ...source, id, corners: FULL_CORNERS, aspect: 'estimate', print, number, thumbnail, reviewed: false, adjustments: DEFAULT_ADJUSTMENTS };
     } finally {
       canvas.width = canvas.height = 1;
     }
@@ -243,7 +312,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           failed.push(file.name);
         }
       }
-      setPages([...pages, ...added]);
+      setPages(current => [...current, ...added]);
       if (!active && added.length) setActiveId(added[0].id);
       const messages = [`${added.length} sayfa eklendi.`];
       if (exactMatches) messages.push(`${exactMatches} aynı fotoğraf bir kez kullanıldı.`);
@@ -315,6 +384,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
 
   function split(page: ScanPage, cut: number) {
     void run('Çift sayfa ayrılıyor…', async () => {
+      if (hasManualCrop(page)) throw new Error('Sayfayı ayırmak için önce Tam fotoğraf ile elle yaptığın kırpmayı kaldır.');
       if (!Number.isFinite(cut) || cut < .15 || cut > .85) throw new Error('Ayırma çizgisini yeniden ayarlayın.');
       const canvas = await photoCanvas(page.file, page.rotation, WHOLE, 500);
       const landscape = canvas.width > canvas.height;
@@ -323,14 +393,15 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       const source = { file: page.file, key: page.key, rotation: page.rotation };
       const first = await newPage({ ...source, region: { ...WHOLE, width: cut } }, page.number);
       const second = await newPage({ ...source, region: { ...WHOLE, x: cut, width: 1 - cut } });
-      setPages(current => current.flatMap(item => item.id === page.id ? [first, second] : [item]));
+      setPages(current => current.flatMap(item => item.id === page.id
+        ? [first, second].map(half => ({ ...half, adjustments: page.adjustments })) : [item]));
       setActiveId(first.id);
     });
   }
 
   function restoreFullPhoto(page: ScanPage) {
     if (page.region.width === 1 && page.region.height === 1) {
-      update(page.id, { corners: FULL_CORNERS });
+      update(page.id, { corners: FULL_CORNERS, aspect: 'estimate' });
       return;
     }
     void run('Tam fotoğraf geri getiriliyor…', async () => {
@@ -372,7 +443,13 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     <dialog ref={dialog} aria-labelledby="exam-scan-title" onCancel={event => {
       event.preventDefault();
       if (!operation.current) onClose();
-    }} className="m-auto max-h-[94dvh] w-[min(96vw,72rem)] max-w-none overflow-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55">
+    }} onKeyDown={event => {
+      if (!(event.target instanceof HTMLElement) || event.target.closest('input, select, textarea, [data-crop-frame]')) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        changePage(event.key === 'ArrowLeft' ? -1 : 1);
+      }
+    }} className="m-auto max-h-[94dvh] w-[min(96vw,72rem)] max-w-none overflow-auto [scroll-padding-block:4.5rem_6rem] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55">
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2">
           <ScanLine className="size-5 text-blue-700" />
@@ -400,7 +477,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
         {!active ? <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
           Deneme sayfalarını kamerayla çekin veya galeriden seçin. Fotoğraflar cihazınızda işlenir.
         </div> : (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(17rem,21rem)_1fr]">
+          <div className="mx-auto max-w-3xl space-y-4">
             <section className="space-y-3" aria-label="PDF sayfa sırası">
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="mr-auto text-sm">{pages.length} sayfa</strong>
@@ -438,23 +515,22 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                 {duplicates.has(active.id) &&
                   <button type="button" className={button} disabled={!!busy} onClick={() => update(active.id, { reviewed: true })}>Seçili sayfa farklı</button>}
               </div>}
-              <ol className="max-h-64 space-y-1 overflow-auto rounded-lg border border-slate-200 p-2 lg:max-h-[56dvh]">
-                {pages.map((page, index) => <li key={page.id} className={`flex items-center gap-1 rounded-lg p-1 ${active.id === page.id ? 'bg-blue-50' : 'bg-slate-50'}`}>
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-slate-100 p-2" aria-label="Kitap sayfası gezinme">
+                <button type="button" className={iconButton + ' justify-self-start'} disabled={!!busy || activeIndex <= 0}
+                  aria-label="Önceki PDF sayfası" onClick={() => changePage(-1)}><ChevronLeft className="size-5" /><span className="hidden sm:inline">Önceki</span></button>
+                <p aria-live="polite" className="text-center text-sm font-extrabold">Sayfa {activeIndex + 1} / {pages.length}</p>
+                <button type="button" className={iconButton + ' justify-self-end'} disabled={!!busy || activeIndex >= pages.length - 1}
+                  aria-label="Sonraki PDF sayfası" onClick={() => changePage(1)}><span className="hidden sm:inline">Sonraki</span><ChevronRight className="size-5" /></button>
+              </div>
+              <ol ref={rail} aria-label="Yatay sayfa şeridi" className="relative flex gap-2 overflow-x-auto overscroll-x-contain rounded-lg border border-slate-200 p-2">
+                {pages.map((page, index) => <li key={page.id} className="shrink-0">
                   <button type="button" disabled={!!busy} onClick={() => setActiveId(page.id)}
-                    aria-pressed={active.id === page.id} className="flex min-w-0 flex-1 items-center gap-2 px-1 text-left">
+                    aria-current={active.id === page.id ? 'page' : undefined}
+                    aria-label={`PDF sayfası ${index + 1}${page.number ? ', kitapçık ' + page.number : ''}${duplicates.has(page.id) ? ', olası tekrar' : ''}`}
+                    className={`relative grid w-[4.5rem] justify-items-center gap-1 rounded-lg border px-1 py-1 text-xs ${active.id === page.id ? 'border-blue-700 bg-blue-50 text-blue-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
                     <Thumbnail page={page} />
-                    <span className="min-w-0 text-xs">
-                      <strong className="block">PDF sayfası {index + 1}</strong>
-                      <span className="block truncate text-slate-600">{page.number ? `Kitapçık ${page.number}` : page.file.name}</span>
-                      {duplicates.has(page.id) && <span className="block font-semibold text-amber-800">Olası tekrar</span>}
-                    </span>
+                    <span className="font-semibold">{index + 1}{duplicates.has(page.id) ? ' · !' : ''}</span>
                   </button>
-                  <button type="button" className={iconButton} aria-label={`${index + 1}. sayfayı yukarı taşı`} disabled={!!busy || index === 0} onClick={() => move(page.id, -1)}><ArrowUp className="size-3" /></button>
-                  <button type="button" className={iconButton} aria-label={`${index + 1}. sayfayı aşağı taşı`} disabled={!!busy || index === pages.length - 1} onClick={() => move(page.id, 1)}><ArrowDown className="size-3" /></button>
-                  <button type="button" className={iconButton} aria-label={`${index + 1}. sayfayı kaldır`} disabled={!!busy} onClick={() => {
-                    if (pages.length === 1) setConfirmClear(false);
-                    setPages(current => current.filter(item => item.id !== page.id));
-                  }}><Trash2 className="size-3" /></button>
                 </li>)}
               </ol>
             </section>
@@ -470,7 +546,17 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                   <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4" /> 90° döndür</button>
                   <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>{active.region.width < 1 || active.region.height < 1 ? "Ayırmayı geri al" : "Tam fotoğraf"}</button>
                 </div>
-                {open && <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })} onSplit={cut => split(active, cut)} />}
+                <div className="flex flex-wrap gap-2" aria-label="Seçili sayfanın sırası">
+                  <button type="button" className={iconButton} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3" /> Sırada öne al</button>
+                  <button type="button" className={iconButton} disabled={activeIndex >= pages.length - 1} onClick={() => move(active.id, 1)}><ArrowDown className="size-3" /> Sırada arkaya al</button>
+                  <button type="button" className={iconButton} aria-label={`${activeIndex + 1}. sayfayı kaldır`} onClick={() => {
+                    if (pages.length === 1) setConfirmClear(false);
+                    setActiveId(pages[activeIndex + 1]?.id ?? pages[activeIndex - 1]?.id);
+                    setPages(current => current.filter(item => item.id !== active.id));
+                  }}><Trash2 className="size-4" /> Sayfayı kaldır</button>
+                </div>
+                {open && <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })}
+                  onAspect={aspect => update(active.id, { aspect })} onSplit={cut => split(active, cut)} onPage={changePage} />}
                 <div className="grid gap-3 sm:grid-cols-3">
                   {([['light', 'Işık dengeleme'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
                     <label key={key} className="flex flex-col gap-1 text-xs font-medium">

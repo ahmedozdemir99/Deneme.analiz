@@ -45,8 +45,25 @@ mkdirSync(out,{recursive:true});
       await dialog.getByRole('button',{name:'Tam fotoğraf'}).click();
       assert.match(await corner.getAttribute('style'),/left: 0%/);
       await dialog.getByRole('button',{name:'PDF önizlemesi'}).click();
-      await dialog.getByRole('button',{name:/PDF sayfası 2/}).click();
+      await dialog.getByRole('button',{name:'Sonraki PDF sayfası',exact:true}).click();
+      await dialog.getByText('Sayfa 2 / 3',{exact:true}).waitFor();
       await dialog.getByLabel('Yatay A4').waitFor();
+      const strip = dialog.getByRole('list',{name:'Yatay sayfa şeridi'});
+      assert(await strip.evaluate(el=>getComputedStyle(el).display==='flex' && getComputedStyle(el).flexDirection==='row'));
+      if(width<500){
+        const stage=dialog.getByLabel('Yatay A4');
+        await stage.scrollIntoViewIfNeeded();
+        const box=await stage.boundingBox();
+        assert(box);
+        const cdp=await page.context().newCDPSession(page);
+        const y=box.y+box.height*.52, startX=box.x+box.width*.77,endX=box.x+box.width*.22;
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:startX,y}]});
+        for(let i=1;i<=6;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:startX+(endX-startX)*i/6,y}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await dialog.getByText('Sayfa 3 / 3',{exact:true}).waitFor();
+        await dialog.getByRole('button',{name:'Önceki PDF sayfası',exact:true}).click();
+        await dialog.getByLabel('Yatay A4').waitFor();
+      }
       const download=async name=>{
         const promise=page.waitForEvent('download');
         await dialog.getByRole('button',{name:'PDF indir',exact:true}).click();
@@ -80,6 +97,74 @@ mkdirSync(out,{recursive:true});
       await dialog.locator('input[type=file][multiple]').setInputFiles(await file(780,1100,0,1));
       await dialog.getByText('1 sayfa eklendi.',{exact:true}).waitFor();
       assert(await dialog.getByRole('button',{name:'PDF indir',exact:true}).isEnabled());
+      if(width===390){
+        await dialog.getByRole('button',{name:'Tüm fotoğrafları temizle'}).click();
+        await dialog.getByRole('button',{name:'Evet, tümünü temizle'}).click();
+        const result=await page.evaluate(()=>{
+          const quad=[[.21,.12],[.81,.19],[.89,.91],[.10,.84]];
+          const canvas=document.createElement('canvas');canvas.width=930;canvas.height=1140;
+          const ctx=canvas.getContext('2d');
+          const [a,b,c,d]=quad;
+          const dx=b[0]-c[0],dy=b[1]-c[1],ex=d[0]-c[0],ey=d[1]-c[1];
+          const fx=a[0]-b[0]+c[0]-d[0],fy=a[1]-b[1]+c[1]-d[1];
+          const det=dx*ey-ex*dy,g=(fx*ey-ex*fy)/det,h=(dx*fy-fx*dy)/det;
+          const project=(u,v)=>{
+            const w=1+g*u+h*v;
+            return [canvas.width*((b[0]*(1+g)-a[0])*u+(d[0]*(1+h)-a[0])*v+a[0])/w,
+              canvas.height*((b[1]*(1+g)-a[1])*u+(d[1]*(1+h)-a[1])*v+a[1])/w];
+          };
+          const poly=(points,color)=>{
+            ctx.beginPath();for(let i=0;i<points.length;i++)ctx[i?'lineTo':'moveTo'](...project(...points[i]));
+            ctx.closePath();ctx.fillStyle=color;ctx.fill();
+          };
+          ctx.fillStyle='#463c34';ctx.fillRect(0,0,canvas.width,canvas.height);
+          poly([[0,0],[1,0],[1,1],[0,1]],'#ffffff');
+          for(let i=0;i<14;i++){const y=.13+i*.055;poly([[.10,y],[.91,y],[.91,y+.008],[.10,y+.008]],'#10101c');}
+          for(const [x,y,color] of [[.08,.065,'#ef1616'],[.918,.065,'#124cf0'],[.918,.935,'#008330'],[.08,.935,'#e99009']]){
+            poly([[x-.03,y-.022],[x+.03,y-.022],[x+.03,y+.022],[x-.03,y+.022]],color);
+          }
+          return {quad,img:canvas.toDataURL('image/png').split(',')[1]};
+        });
+        await dialog.locator('input[type=file][multiple]').setInputFiles({name:'trapez.png',mimeType:'image/png',buffer:Buffer.from(result.img,'base64')});
+        await dialog.getByText('1 sayfa eklendi.',{exact:true}).waitFor();
+        await dialog.getByRole('button',{name:'Kırpma köşeleri'}).click();
+        const raster=dialog.getByRole('img',{name:'Kırpılacak fotoğraf'});
+        await raster.scrollIntoViewIfNeeded();
+        const names=['Sol üst','Sağ üst','Sağ alt','Sol alt'];
+        for(let i=0;i<4;i++){
+          const handle=dialog.getByRole('button',{name:names[i]+' kırpma köşesi'});
+          await handle.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+          assert(await handle.evaluate(el=>{
+            const b=el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+          }),names[i]+' must not be covered by a sticky toolbar');
+          const box=await raster.boundingBox(), hit=await handle.boundingBox();
+          assert(box&&hit);
+          await page.mouse.move(hit.x+hit.width/2,hit.y+hit.height/2);
+          await page.mouse.down();
+          await page.mouse.move(box.x+result.quad[i][0]*box.width,box.y+result.quad[i][1]*box.height,{steps:10});
+          await page.mouse.up();
+          const xy=await handle.evaluate(el=>[parseFloat(el.style.left)/100,parseFloat(el.style.top)/100]);
+          assert(Math.abs(xy[0]-result.quad[i][0])<.015&&Math.abs(xy[1]-result.quad[i][1])<.015,JSON.stringify({i,xy}));
+        }
+        await dialog.getByRole('button',{name:'A4 oranıyla düzelt'}).click();
+        const styles=await Promise.all(names.map(n=>dialog.getByRole('button',{name:n+' kırpma köşesi'}).getAttribute('style')));
+        assert(await dialog.getByRole('button',{name:'Açık kitap ayır'}).isDisabled());
+        await dialog.locator('input[type=file][multiple]').setInputFiles(await file(900,800,0,9));
+        await dialog.getByText('1 sayfa eklendi.',{exact:true}).waitFor();
+        await dialog.getByRole('button',{name:'Sonraki PDF sayfası',exact:true}).click();
+        await dialog.getByRole('button',{name:'Önceki PDF sayfası',exact:true}).click();
+        await dialog.getByRole('button',{name:'Kırpma köşeleri'}).click();
+        await dialog.getByRole('img',{name:'Kırpılacak fotoğraf'}).waitFor();
+        assert.deepEqual(await Promise.all(names.map(n=>dialog.getByRole('button',{name:n+' kırpma köşesi'}).getAttribute('style'))),styles);
+        assert.equal(await dialog.getByRole('button',{name:'A4 oranıyla düzelt'}).getAttribute('aria-pressed'),'true');
+        await dialog.getByRole('button',{name:'Sonraki PDF sayfası',exact:true}).click();
+        await dialog.getByRole('button',{name:'2. sayfayı kaldır',exact:true}).click();
+        await dialog.getByRole('button',{name:'PDF önizlemesi'}).click();
+        await dialog.getByLabel('Dikey A4').waitFor();
+        const geometry=await download('trapez-duzeltilmis.pdf');
+        assert.equal(geometry.getPageCount(),1);
+      }
       await page.close();
       console.log('PASS: whole photo, A4 orientation, deliberate split, restore',width);
     }

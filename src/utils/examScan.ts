@@ -1,6 +1,7 @@
 export type Point = { x: number; y: number };
 export type Corners = [Point, Point, Point, Point];
 export type Region = { x: number; y: number; width: number; height: number };
+export type PageAspect = 'estimate' | 'a4';
 export type Rotation = 0 | 90 | 180 | 270;
 export type Adjustments = { light: number; contrast: number; sharpness: number };
 
@@ -50,33 +51,59 @@ export async function photoCanvas(file: File, rotation: Rotation, region: Region
 
 export function validCorners(corners: Corners) {
   return corners.every((a, index) => {
+    if (!Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.x > 1 || a.y < 0 || a.y > 1) return false;
     const b = corners[(index + 1) % 4];
     const c = corners[(index + 2) % 4];
-    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > .016;
+    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > .003;
   });
 }
 
-export function straighten(source: HTMLCanvasElement, corners: Corners) {
+export function straighten(source: HTMLCanvasElement, corners: Corners, aspect: PageAspect = 'estimate') {
+  const copy = () => {
+    const intact = makeCanvas(source.width, source.height);
+    context(intact).drawImage(source, 0, 0);
+    return intact;
+  };
+  if (corners.every((point, index) => point.x === FULL_CORNERS[index].x && point.y === FULL_CORNERS[index].y)) return copy();
+  if (!validCorners(corners)) throw new Error('Kırpma köşelerini kâğıdın dört köşesine yerleştir.');
+
   const distance = (a: Point, b: Point) => Math.hypot((a.x - b.x) * source.width, (a.y - b.y) * source.height);
   const [a, b, c, d] = corners;
-  const output = makeCanvas(Math.max(distance(a, b), distance(d, c)),
-    Math.max(distance(a, d), distance(b, c)));
-  const inputCtx = context(source);
-  const outputCtx = context(output);
-  if (corners.every((p, i) => p.x === FULL_CORNERS[i].x && p.y === FULL_CORNERS[i].y)) {
-    outputCtx.drawImage(source, 0, 0);
-    return output;
-  }
-  const sourceData = inputCtx.getImageData(0, 0, source.width, source.height).data;
-  const image = outputCtx.createImageData(output.width, output.height);
   const dx = b.x - c.x, dy = b.y - c.y;
   const ex = d.x - c.x, ey = d.y - c.y;
   const fx = a.x - b.x + c.x - d.x, fy = a.y - b.y + c.y - d.y;
   const determinant = dx * ey - ex * dy;
   const g = (fx * ey - ex * fy) / determinant;
   const h = (dx * fy - fx * dy) / determinant;
+  if (![g, h, 1 + g, 1 + h, 1 + g + h].every(Number.isFinite) || Math.min(1 + g, 1 + h, 1 + g + h) <= .005) {
+    throw new Error('Köşeler birbirine çok yakın. Dört köşeyi biraz aç.');
+  }
   const ax = b.x * (1 + g) - a.x, ay = b.y * (1 + g) - a.y;
   const bx = d.x * (1 + h) - a.x, by = d.y * (1 + h) - a.y;
+  const estWidth = (distance(a, b) + distance(d, c)) / 2;
+  const estHeight = (distance(a, d) + distance(b, c)) / 2;
+  let ratio = estWidth / estHeight;
+  if (aspect === 'a4') ratio = ratio > 1 ? 297 / 210 : 210 / 297;
+  else {
+    // With two measurable vanishing directions, infer the page ratio rather
+    // than stretching it to the photographed longest edges. Fall back to
+    // paired-edge averages for near-affine images or uncertain focal length.
+    const u1 = [(ax - .5 * g) * source.width, (ay - .5 * g) * source.height];
+    const u2 = [(bx - .5 * h) * source.width, (by - .5 * h) * source.height];
+    const focal2 = -(u1[0] * u2[0] + u1[1] * u2[1]) / (g * h);
+    const frame = Math.max(source.width, source.height);
+    if (Math.abs(g * h) > .002 && focal2 > (.25 * frame) ** 2 && focal2 < (3 * frame) ** 2) {
+      const corrected = Math.hypot(...u1, Math.sqrt(focal2) * g) / Math.hypot(...u2, Math.sqrt(focal2) * h);
+      if (corrected > ratio * .65 && corrected < ratio * 1.55) ratio = corrected;
+    }
+  }
+  const area = Math.min(5_000_000, estWidth * estHeight);
+  const uncappedWidth = Math.sqrt(area * ratio), uncappedHeight = Math.sqrt(area / ratio);
+  const cap = Math.min(1, 3200 / Math.max(uncappedWidth, uncappedHeight));
+  const output = makeCanvas(uncappedWidth * cap, uncappedHeight * cap);
+  const sourceData = context(source).getImageData(0, 0, source.width, source.height).data;
+  const outputCtx = context(output);
+  const image = outputCtx.createImageData(output.width, output.height);
   for (let y = 0, out = 0; y < output.height; y++) {
     const v = (y + .5) / output.height;
     for (let x = 0; x < output.width; x++, out += 4) {
