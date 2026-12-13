@@ -37,6 +37,12 @@ mkdirSync(out,{recursive:true});
       await dialog.getByText('3 sayfa eklendi.',{exact:true}).waitFor({timeout:15000});
       const canvas = dialog.getByRole('img',{name:'PDF sayfasının tam önizlemesi'});
       await canvas.waitFor();
+      const firstPreview = await canvas.boundingBox();
+      const beforeTools = await dialog.getByRole('button',{name:'Fotoğraf ekle',exact:true}).boundingBox();
+      const bookHeader = await dialog.getByText('Sayfa 1 / 3',{exact:true}).boundingBox();
+      assert(firstPreview&&beforeTools&&bookHeader);
+      assert(firstPreview.y<beforeTools.y&&firstPreview.y-bookHeader.y<95,'preview starts immediately beneath page controls, before the tool area');
+
       assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'scan dialog must not overflow');
       await dialog.getByRole('button',{name:'Kırpma köşeleri'}).click();
       const corner=dialog.getByRole('button',{name:'Sol üst kırpma köşesi'});

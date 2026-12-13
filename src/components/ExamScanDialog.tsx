@@ -149,13 +149,6 @@ function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: Scan
   }
 
   return <>
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
-      <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
-      {page.region.width === 1 && page.region.height === 1 && <button type="button" className={button} aria-pressed={mode === 'split'}
-        disabled={hasManualCrop(page)} onClick={() => { setCut(50); setMode('split'); }}><Split className="size-4" /> Açık kitap ayır</button>}
-      {hasManualCrop(page) && <span className="self-center text-xs font-medium text-blue-800">Elle yapılan düzeltme korunuyor</span>}
-    </div>
     {mode === 'crop' && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
       <span>Dört noktayı kâğıdın köşelerine getir. Yalnızca «Tam fotoğraf» düğmesi kırpmayı sıfırlar.</span>
       <button type="button" className={button} onClick={() => onAspect(aspect === 'a4' ? 'estimate' : 'a4')} aria-pressed={aspect === 'a4'}>A4 oranıyla düzelt</button>
@@ -203,6 +196,13 @@ function CropPreview({ page, onChange, onAspect, onSplit, onPage }: { page: Scan
         </>}
       </div> : <p role={previewError ? 'alert' : 'status'} className="self-center text-sm text-slate-600">{previewError || 'Önizleme hazırlanıyor…'}</p>}
     </div>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
+      <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
+      {page.region.width === 1 && page.region.height === 1 && <button type="button" className={button} aria-pressed={mode === 'split'}
+        disabled={hasManualCrop(page)} onClick={() => { setCut(50); setMode('split'); }}><Split className="size-4" /> Açık kitap ayır</button>}
+      {hasManualCrop(page) && <span className="self-center text-xs font-medium text-blue-800">Elle yapılan düzeltme korunuyor</span>}
+    </div>
     {mode === 'split' && image?.mode === 'split' && (image.landscape ? <div className="flex flex-wrap items-end gap-3">
       <label className="flex min-w-36 flex-1 flex-col gap-1 text-xs font-medium">Ayırma çizgisi · %{cut}
         <input type="range" min={15} max={85} value={cut} onChange={event => setCut(Number(event.target.value))} />
@@ -227,10 +227,14 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const [confirmClear, setConfirmClear] = useState(false);
   const active = pages.find(p => p.id === activeId) ?? pages[0];
   const activeIndex = active ? pages.indexOf(active) : -1;
+  function selectPage(id: number) {
+    setActiveId(id);
+    dialog.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }
   function changePage(delta: -1 | 1) {
     if (operation.current) return;
     const target = pages[activeIndex + delta];
-    if (target) setActiveId(target.id);
+    if (target) selectPage(target.id);
   }
 
   useEffect(() => {
@@ -468,6 +472,12 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       </header>
 
       <div className="space-y-4 p-4 sm:p-5">
+        {active && open && <section className="mx-auto max-w-3xl" aria-label="Seçili PDF sayfasının önizlemesi">
+          <fieldset disabled={!!busy} className="space-y-2">
+            <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })}
+              onAspect={aspect => update(active.id, { aspect })} onSplit={cut => split(active, cut)} onPage={changePage} />
+          </fieldset>
+        </section>}
         <div className="flex flex-wrap items-end gap-2">
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => {
             importFiles(Array.from(event.currentTarget.files ?? []));
@@ -526,7 +536,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
               </div>}
               <ol ref={rail} aria-label="Yatay sayfa şeridi" className="relative flex gap-2 overflow-x-auto overscroll-x-contain rounded-lg border border-slate-200 p-2">
                 {pages.map((page, index) => <li key={page.id} className="shrink-0">
-                  <button type="button" disabled={!!busy} onClick={() => setActiveId(page.id)}
+                  <button type="button" disabled={!!busy} onClick={() => selectPage(page.id)}
                     aria-current={active.id === page.id ? 'page' : undefined}
                     aria-label={`PDF sayfası ${index + 1}${page.number ? ', kitapçık ' + page.number : ''}${duplicates.has(page.id) ? ', olası tekrar' : ''}`}
                     className={`relative grid w-[4.5rem] justify-items-center gap-1 rounded-lg border px-1 py-1 text-xs ${active.id === page.id ? 'border-blue-700 bg-blue-50 text-blue-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
@@ -557,8 +567,6 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                     setPages(current => current.filter(item => item.id !== active.id));
                   }}><Trash2 className="size-4" /> Sayfayı kaldır</button>
                 </div>
-                {open && <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })}
-                  onAspect={aspect => update(active.id, { aspect })} onSplit={cut => split(active, cut)} onPage={changePage} />}
                 <div className="grid gap-3 sm:grid-cols-3">
                   {([['light', 'Işık dengeleme'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
                     <label key={key} className="flex flex-col gap-1 text-xs font-medium">
