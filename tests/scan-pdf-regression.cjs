@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { mkdirSync } = require('node:fs');
 const { chromium } = require('playwright');
-const { PDFDocument } = require('pdf-lib');
+const { PDFDocument, PDFDict, PDFName, PDFNumber } = require('pdf-lib');
 const out = process.env.SCAN_FIXTURE_OUT || '/tmp/deneme-pdf-qa';
 mkdirSync(out,{recursive:true});
 (async () => {
@@ -89,6 +89,13 @@ mkdirSync(out,{recursive:true});
       const original=await download('tam-'+width+'.pdf');
       assert.equal(original.getPageCount(),3);
       assert.deepEqual(original.getPages().map(p=>p.getWidth()>p.getHeight()),[false,true,false]);
+      // Export resolution must use the original, not the smaller preview asset.
+      const resources=original.getPage(2).node.Resources();
+      const images=resources.lookup(PDFName.of('XObject'),PDFDict);
+      const embedded=images.lookup(images.keys()[0]);
+      assert.equal(embedded.dict.lookup(PDFName.of('Width'),PDFNumber).asNumber(),600);
+      assert.equal(embedded.dict.lookup(PDFName.of('Height'),PDFNumber).asNumber(),1530);
+
       assert.equal(await dialog.getByRole('button',{name:/açık kitap ayır|ikiye ayır/i}).count(),0);
       await dialog.getByRole('button',{name:'Önceki PDF sayfası',exact:true}).click();
       await dialog.getByText('Sayfa 1 / 3',{exact:true}).waitFor();

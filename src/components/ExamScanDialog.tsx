@@ -22,6 +22,9 @@ type ScanPage = {
 };
 type PageSource = Pick<ScanPage, 'file' | 'key' | 'rotation' | 'region'>;
 type Status = { error?: boolean; text: string };
+type PreviewFrame = { mode: 'preview' | 'crop'; blob: Blob; width: number; height: number; landscape: boolean };
+const PREVIEW_EDGE = 975;
+const PREVIEW_CACHE_SIZE = 10;
 
 const button = 'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-center text-xs font-semibold leading-tight text-slate-700 hover:bg-slate-50 disabled:opacity-40';
 const iconButton = button + ' px-2.5';
@@ -58,14 +61,21 @@ async function imageKey(file: File) {
   return [bytes.length, first, second].join('-');
 }
 
+const isUncropped = (corners: Corners) => corners.every((point, i) =>
+  point.x === FULL_CORNERS[i].x && point.y === FULL_CORNERS[i].y);
+
 async function renderPage(page: ScanPage, edge: number, adjust = true) {
   const original = await photoCanvas(page.file, page.rotation, page.region, edge);
+  let result = original;
   try {
-    const corrected = straighten(original, page.corners, page.aspect);
-    if (adjust) applyAdjustments(corrected, page.adjustments);
-    return corrected;
+    if (!isUncropped(page.corners)) result = straighten(original, page.corners, page.aspect);
+    if (adjust) applyAdjustments(result, page.adjustments);
+    return result;
+  } catch (error) {
+    result.width = result.height = 1;
+    throw error;
   } finally {
-    original.width = original.height = 1;
+    if (result !== original) original.width = original.height = 1;
   }
 }
 
@@ -73,34 +83,50 @@ const cornerNames = ['Sol üst', 'Sağ üst', 'Sağ alt', 'Sol alt'];
 const hasManualCrop = (page: ScanPage) => page.aspect === 'a4' ||
   page.corners.some((point, index) => point.x !== FULL_CORNERS[index].x || point.y !== FULL_CORNERS[index].y);
 
-function CropPreview({ page, onChange, onAspect, onPage }: { page: ScanPage; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onPage: (delta: -1 | 1) => void }) {
+function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPage; cache: Map<string, PreviewFrame>; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onPage: (delta: -1 | 1) => void }) {
   const [mode, setMode] = useState<'preview' | 'crop'>('preview');
-  const [image, setImage] = useState<{ mode: typeof mode; blob: Blob; width: number; height: number; landscape: boolean } | null>(null);
+  const [image, setImage] = useState<PreviewFrame | null>(null);
   const [previewError, setPreviewError] = useState('');
   const url = useBlobUrl(image?.mode === mode ? image.blob : null);
-  const { file, rotation, region } = page;
+  const { id, file, rotation, region } = page;
   const previewCorners = mode === 'preview' ? page.corners : null;
   const previewAdjustments = mode === 'preview' ? page.adjustments : null;
   const frame = useRef<HTMLDivElement>(null);
   const grab = useRef<{ x: number; y: number; pointer: number } | undefined>(undefined);
   const swipe = useRef<{ x: number; y: number; pointer: number } | undefined>(undefined);
-  const aspect = page.aspect;
+  const aspect = mode === 'preview' ? page.aspect : 'estimate';
   const rasterRatio = image ? image.width / image.height : 1;
   useEffect(() => {
+    const key = JSON.stringify([id, mode, rotation, region, previewCorners, aspect, previewAdjustments]);
+    const hit = cache.get(key);
+    if (hit) {
+      cache.delete(key);
+      cache.set(key, hit);
+      setImage(hit);
+      setPreviewError('');
+      return;
+    }
+    const remember = (frame: PreviewFrame) => {
+      cache.set(key, frame);
+      if (cache.size > PREVIEW_CACHE_SIZE) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      setImage(frame);
+      setPreviewError('');
+    };
     let current = true;
     const timer = window.setTimeout(async () => {
       let original: HTMLCanvasElement | undefined;
       let canvas: HTMLCanvasElement | undefined;
       try {
-        original = await photoCanvas(file, rotation, region, 975);
-        canvas = previewCorners ? straighten(original, previewCorners, aspect) : original;
+        original = await photoCanvas(file, rotation, region, PREVIEW_EDGE);
+        if (!current) return;
+        canvas = previewCorners && !isUncropped(previewCorners) ? straighten(original, previewCorners, aspect) : original;
         if (previewAdjustments) applyAdjustments(canvas, previewAdjustments);
         const { width, height } = canvas;
         const blob = await canvasBlob(canvas, .92);
-        if (current) {
-          setImage({ mode, blob, width, height, landscape: width > height });
-          setPreviewError('');
-        }
+        if (current) remember({ mode, blob, width, height, landscape: width > height });
       } catch (error) {
         if (current) {
           setImage(null);
@@ -110,9 +136,9 @@ function CropPreview({ page, onChange, onAspect, onPage }: { page: ScanPage; onC
         if (canvas) canvas.width = canvas.height = 1;
         if (original) original.width = original.height = 1;
       }
-    }, mode === 'crop' ? 0 : 85);
+    }, mode === 'preview' ? 45 : 0);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [mode, file, rotation, region, previewCorners, previewAdjustments, aspect]);
+  }, [mode, id, cache, file, rotation, region, previewCorners, previewAdjustments, aspect]);
 
   function move(index: number, x: number, y: number) {
     const corners = page.corners.map((point, i) => i === index
@@ -150,7 +176,7 @@ function CropPreview({ page, onChange, onAspect, onPage }: { page: ScanPage; onC
   return <>
     {mode === 'crop' && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
       <span>Dört noktayı kâğıdın köşelerine getir. Yalnızca «Tam fotoğraf» düğmesi kırpmayı sıfırlar.</span>
-      <button type="button" className={button} onClick={() => onAspect(aspect === 'a4' ? 'estimate' : 'a4')} aria-pressed={aspect === 'a4'}>A4 oranıyla düzelt</button>
+      <button type="button" className={button} onClick={() => onAspect(page.aspect === 'a4' ? 'estimate' : 'a4')} aria-pressed={page.aspect === 'a4'}>A4 oranıyla düzelt</button>
     </div>}
     <div className={'flex min-h-44 justify-center rounded-xl bg-slate-200 ' + (mode === 'crop' ? 'p-6' : 'p-3 sm:p-4')}>
       {url ? mode === 'preview' ? <div aria-label={image?.landscape ? 'Yatay A4' : 'Dikey A4'}
@@ -207,6 +233,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const dialog = useRef<HTMLDialogElement>(null);
   const rail = useRef<HTMLOListElement>(null);
   const revealImported = useRef(false);
+  const previewCache = useRef(new Map<string, PreviewFrame>());
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const next = useRef(1);
@@ -231,8 +258,10 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
 
   useEffect(() => {
     if (!open || !active?.id || !revealImported.current) return;
-    revealImported.current = false;
-    const frame = window.requestAnimationFrame(() => dialog.current?.scrollTo({ top: 0, behavior: 'auto' }));
+    const frame = window.requestAnimationFrame(() => {
+      revealImported.current = false;
+      dialog.current?.scrollTo({ top: 0, behavior: 'auto' });
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [open, pages.length, active?.id]);
 
@@ -281,15 +310,11 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     }
   }
 
-  async function newPage(source: PageSource, number = '', id = next.current++): Promise<ScanPage> {
-    const canvas = await photoCanvas(source.file, source.rotation, source.region, 530);
-    try {
-      const print = fingerprint(canvas);
-      const thumbnail = await canvasBlob(canvas, .78);
-      return { ...source, id, corners: FULL_CORNERS, aspect: 'estimate', print, number, thumbnail, reviewed: false, adjustments: DEFAULT_ADJUSTMENTS };
-    } finally {
-      canvas.width = canvas.height = 1;
-    }
+  async function newPage(source: PageSource, canvas: HTMLCanvasElement): Promise<ScanPage> {
+    const print = fingerprint(canvas);
+    const thumbnail = await canvasBlob(canvas, .78);
+    return { ...source, id: next.current++, corners: FULL_CORNERS, aspect: 'estimate', print,
+      number: '', thumbnail, reviewed: false, adjustments: DEFAULT_ADJUSTMENTS };
   }
 
   function importFiles(files: File[]) {
@@ -298,27 +323,37 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       const collator = new Intl.Collator('tr', { numeric: true });
       const selection = [...files].sort((a, b) => collator.compare(a.name, b.name));
       const seen = new Set(pages.map(page => page.key));
-      const added: ScanPage[] = [];
+      let added = 0;
       let exactMatches = 0;
       const failed: string[] = [];
       for (const [index, file] of selection.entries()) {
         setBusy(`Fotoğraflar işleniyor · ${index + 1}/${selection.length}`);
+        let thumb: HTMLCanvasElement | undefined;
         try {
-          const key = await imageKey(file);
+          const [key, low] = await Promise.all([
+            imageKey(file),
+            photoCanvas(file, 0, WHOLE, 320).then(canvas => (thumb = canvas)),
+          ]);
           if (seen.has(key)) {
             exactMatches++;
             continue;
           }
-          added.push(await newPage({ file, key, rotation: 0, region: WHOLE }));
+          const ready = await newPage({ file, key, rotation: 0, region: WHOLE }, low);
+          if (added === 0) {
+            revealImported.current = true;
+            if (!active) setActiveId(ready.id);
+          }
           seen.add(key);
+          added++;
+          setPages(current => [...current, ready]);
+          await atNextPaint();
         } catch {
           failed.push(file.name);
+        } finally {
+          if (thumb) thumb.width = thumb.height = 1;
         }
       }
-      if (added.length) revealImported.current = true;
-      setPages(current => [...current, ...added]);
-      if (!active && added.length) setActiveId(added[0].id);
-      const messages = [`${added.length} sayfa eklendi.`];
+      const messages = [`${added} sayfa eklendi.`];
       if (exactMatches) messages.push(`${exactMatches} aynı fotoğraf bir kez kullanıldı.`);
       if (failed.length) messages.push(`Açılamayan dosyalar: ${failed.join(', ')}. JPEG, PNG veya WebP deneyin.`);
       setStatus({ text: messages.join(' '), error: failed.length > 0 });
@@ -378,7 +413,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       const rotation = ((page.rotation + 90) % 360) as Rotation;
       const region = rotateRegion(page.region);
       const corners = rotateCorners(page.corners);
-      const corrected = await renderPage({ ...page, rotation, region, corners }, 410, false);
+      const corrected = await renderPage({ ...page, rotation, region, corners }, 320, false);
       const print = fingerprint(corrected);
       const thumbnail = await canvasBlob(corrected, .78);
       corrected.width = corrected.height = 1;
@@ -448,7 +483,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       <div className="space-y-4 p-4 sm:p-5">
         {active && open && <section className="mx-auto max-w-3xl" aria-label="Seçili PDF sayfasının önizlemesi">
           <fieldset disabled={!!busy} className="space-y-2">
-            <CropPreview key={active.id} page={active} onChange={corners => update(active.id, { corners })}
+            <CropPreview key={active.id} page={active} cache={previewCache.current} onChange={corners => update(active.id, { corners })}
               onAspect={aspect => update(active.id, { aspect })} onPage={changePage} />
           </fieldset>
         </section>}
@@ -489,6 +524,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                   <button type="button" className={button} disabled={!!busy} onClick={() => setConfirmClear(false)}>Vazgeç</button>
                   <button type="button" className={primary + ' !bg-red-700 hover:!bg-red-800'} disabled={!!busy} onClick={() => {
                     if (operation.current) return;
+                    previewCache.current.clear();
                     setPages([]);
                     setActiveId(undefined);
                     setConfirmClear(false);
