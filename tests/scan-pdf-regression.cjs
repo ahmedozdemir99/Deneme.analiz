@@ -69,6 +69,17 @@ mkdirSync(out,{recursive:true});
       assert.equal(restored.getPageCount(),3);
       assert(restored.getPage(1).getWidth()>restored.getPage(1).getHeight());
       await page.screenshot({path:out+'/onizleme-'+width+'.png'});
+      const clear=dialog.getByRole('button',{name:'Tüm fotoğrafları temizle'});
+      await clear.click();
+      await dialog.getByRole('button',{name:'Vazgeç',exact:true}).click();
+      assert.equal(await dialog.getByText('3 sayfa',{exact:true}).count(),1);
+      await clear.click();
+      await dialog.getByRole('button',{name:'Evet, tümünü temizle',exact:true}).click();
+      await dialog.getByText('Tüm fotoğraflar PDF taslağından kaldırıldı.',{exact:true}).waitFor();
+      assert(await dialog.getByRole('button',{name:'PDF indir',exact:true}).isDisabled());
+      await dialog.locator('input[type=file][multiple]').setInputFiles(await file(780,1100,0,1));
+      await dialog.getByText('1 sayfa eklendi.',{exact:true}).waitFor();
+      assert(await dialog.getByRole('button',{name:'PDF indir',exact:true}).isEnabled());
       await page.close();
       console.log('PASS: whole photo, A4 orientation, deliberate split, restore',width);
     }

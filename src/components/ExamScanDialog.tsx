@@ -171,11 +171,15 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const [name, setName] = useState('Deneme kitapçığı');
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState<Status>();
+  const [confirmClear, setConfirmClear] = useState(false);
   const active = pages.find(p => p.id === activeId) ?? pages[0];
 
   useEffect(() => {
     if (open && !dialog.current?.open) dialog.current?.showModal();
-    if (!open && dialog.current?.open) dialog.current.close();
+    if (!open) {
+      if (dialog.current?.open) dialog.current.close();
+      setConfirmClear(false);
+    }
   }, [open]);
 
   const duplicates = useMemo(() => {
@@ -400,10 +404,28 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
             <section className="space-y-3" aria-label="PDF sayfa sırası">
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="mr-auto text-sm">{pages.length} sayfa</strong>
+                <button type="button" className={button + ' !border-red-200 !text-red-700 hover:!bg-red-50'} disabled={!!busy}
+                  aria-expanded={confirmClear} aria-controls="scan-clear-confirm" onClick={() => setConfirmClear(value => !value)}>
+                  <Trash2 className="size-4" /> Tüm fotoğrafları temizle
+                </button>
                 <button type="button" className={button} disabled={!!busy} onClick={readNumbers}>Numaraları oku ve sırala</button>
                 <button type="button" className={button} disabled={!!busy || !pages.some(page => page.number)}
                   onClick={() => setPages(sortByNumber(pages))}>Girilen numaralara göre sırala</button>
               </div>
+              {confirmClear && <div id="scan-clear-confirm" role="group" aria-label="Tüm fotoğrafları temizleme onayı"
+                className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-950">
+                <p>Bu PDF taslağındaki {pages.length} sayfa kaldırılacak. Galerideki fotoğraflar ve indirilmiş PDF’ler silinmez.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={button} disabled={!!busy} onClick={() => setConfirmClear(false)}>Vazgeç</button>
+                  <button type="button" className={primary + ' !bg-red-700 hover:!bg-red-800'} disabled={!!busy} onClick={() => {
+                    if (operation.current) return;
+                    setPages([]);
+                    setActiveId(undefined);
+                    setConfirmClear(false);
+                    setStatus({ text: 'Tüm fotoğraflar PDF taslağından kaldırıldı.' });
+                  }}>Evet, tümünü temizle</button>
+                </div>
+              </div>}
               {repeatedNumbers && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
                 Aynı kitapçık numarası birden fazla sayfada var. Numarayı düzeltin veya tekrar olan sayfayı kaldırın.
               </p>}
@@ -429,7 +451,10 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                   </button>
                   <button type="button" className={iconButton} aria-label={`${index + 1}. sayfayı yukarı taşı`} disabled={!!busy || index === 0} onClick={() => move(page.id, -1)}><ArrowUp className="size-3" /></button>
                   <button type="button" className={iconButton} aria-label={`${index + 1}. sayfayı aşağı taşı`} disabled={!!busy || index === pages.length - 1} onClick={() => move(page.id, 1)}><ArrowDown className="size-3" /></button>
-                  <button type="button" className={iconButton} aria-label={`${index + 1}. sayfayı kaldır`} disabled={!!busy} onClick={() => setPages(current => current.filter(item => item.id !== page.id))}><Trash2 className="size-3" /></button>
+                  <button type="button" className={iconButton} aria-label={`${index + 1}. sayfayı kaldır`} disabled={!!busy} onClick={() => {
+                    if (pages.length === 1) setConfirmClear(false);
+                    setPages(current => current.filter(item => item.id !== page.id));
+                  }}><Trash2 className="size-3" /></button>
                 </li>)}
               </ol>
             </section>
