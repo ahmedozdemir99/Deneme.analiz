@@ -1,3 +1,4 @@
+import { findDuplicateStudentCards, mergeDuplicateStudentCards } from '../utils/storage';
 import { applySessionNumberCorrection, findSessionNumberCorrections } from '../utils/splitSessions';
 import { makeArchiveJson, readArchiveJson, readBranchExams } from '../utils/branchArchive';
 import type { BranchExam } from '../utils/branchHistory';
@@ -66,6 +67,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
   const corrections = React.useMemo(() => onApplySessionCorrection ? findSessionNumberCorrections(archive) : [], [archive, onApplySessionCorrection]);
 
+  const duplicateCards = React.useMemo(() => onApplySessionCorrection ? findDuplicateStudentCards(archive) : [], [archive, onApplySessionCorrection]);
   const sortedExams = [...state.exams].sort((a, b) => a.examOrder - b.examOrder);
 
   const handleExportBackup = () => {
@@ -95,6 +97,21 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {duplicateCards.length > 0 && (
+        <section aria-label="Mükerrer öğrenci kartları" className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+          <h2 className="font-bold text-blue-950">Mükerrer öğrenci kartları</h2>
+          {duplicateCards.map(c => (
+            <div key={c.duplicate.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <p className="text-sm text-slate-900">{c.keep.numara} · {c.keep.sinif} · {c.keep.name} / {c.duplicate.name}</p>
+              <button type="button" className="rounded-lg bg-blue-800 px-3 py-2 text-xs font-semibold text-white"
+                onClick={() => {
+                  if (!window.confirm(c.duplicate.name + ' ile ' + c.keep.name + ' (' + c.keep.numara + ') tek öğrenci kartında birleştirilsin mi? Her iki karttaki deneme sonuçları korunur.')) return;
+                  onApplySessionCorrection?.(mergeDuplicateStudentCards(archive,c.keep.id,c.duplicate.id));
+                }}>{c.keep.numara} numaralı öğrenci kartlarını birleştir</button>
+            </div>
+          ))}
+        </section>
+      )}
       {corrections.length > 0 && (
         <section aria-label="Oturum eşleştirme" className="rounded-xl border border-amber-200 bg-amber-50 p-4">
           <h2 className="font-bold text-amber-950">Oturum eşleştirme</h2>

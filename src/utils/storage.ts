@@ -51,10 +51,50 @@ function cleanStudentNo(numara: string | undefined): string {
 
 type StudentIdentity = Pick<StudentProfile, 'numara' | 'name' | 'sinif'>;
 
-function findMatchingStudent<T extends StudentIdentity>(students: Iterable<T>, incoming: StudentIdentity): T | undefined {
+// A report may omit a surname or a middle name. Require at least two
+// identical name tokens in order, as well as the same school number/class.
+function nameAbbreviation(a: string, b: string): boolean {
+  const words = (name: string) => normalizeTurkish(name).split(/\s+/).filter(Boolean);
+  const [short, long] = [words(a), words(b)].sort((x,y) => x.length-y.length);
+  if (short.length < 2 || short.length === long.length) return false;
+  let next = 0;
+  for (const word of long) if (word === short[next]) next += 1;
+  return next === short.length;
+}
+
+export function findDuplicateStudentCards(archive: ExamArchiveState): { keep: StudentProfile; duplicate: StudentProfile }[] {
+  const numbered = new Map<string, StudentProfile[]>();
+  for (const student of archive.students) {
+    const number = cleanStudentNo(student.numara);
+    if (number) numbered.set(number,[...(numbered.get(number) ?? []),student]);
+  }
+  return [...numbered.values()].flatMap(group => {
+    if (group.length !== 2) return [];
+    const [a,b] = group;
+    const room = normalizeClassName(a.sinif);
+    if (!room || room.endsWith('-XX') || room === 'XX' || room !== normalizeClassName(b.sinif) ||
+        !nameAbbreviation(a.name,b.name) || !a.exams.length || !b.exams.length) return [];
+    const first = new Set(a.exams.map(r => r.examId));
+    if (b.exams.some(r => first.has(r.examId))) return [];
+    const age = (s: StudentProfile) => Math.min(...s.exams.map(r => r.examOrder));
+    return [age(a) < age(b) || (age(a) === age(b) && a.name.length >= b.name.length)
+      ? {keep:a,duplicate:b} : {keep:b,duplicate:a}];
+  });
+}
+
+export function mergeDuplicateStudentCards(archive: ExamArchiveState, keepId: string, duplicateId: string): ExamArchiveState {
+  const c = findDuplicateStudentCards(archive).find(x => x.keep.id === keepId && x.duplicate.id === duplicateId);
+  if (!c) throw new Error('Öğrenci eşleşmesi artık doğrulanamıyor. Arşiv değiştirilmedi.');
+  const student = {...c.keep, name: pickBetterName(c.keep.name,c.duplicate.name),
+    exams:[...c.keep.exams,...c.duplicate.exams].sort((a,b) => a.examOrder-b.examOrder)};
+  return {...archive, students: archive.students.filter(s => s.id !== duplicateId).map(s => s.id === keepId ? student : s)};
+}
+
+function findMatchingStudent<T extends StudentIdentity>(students: Iterable<T>, incoming: StudentIdentity, prioritizeNumber = false): T | undefined {
   const classroom = normalizeClassName(incoming.sinif);
   const name = normalizedStudentName(incoming.name);
   const number = cleanStudentNo(incoming.numara);
+  const uniqueNumberCandidates: T[] = [];
   const numberedMatches: T[] = [];
   const nameMatches: T[] = [];
 
@@ -63,6 +103,7 @@ function findMatchingStudent<T extends StudentIdentity>(students: Iterable<T>, i
     const existingName = normalizedStudentName(student.name);
     const existingNumber = cleanStudentNo(student.numara);
     if (number && existingNumber) {
+      if (number === existingNumber) uniqueNumberCandidates.push(student);
       if (number === existingNumber && (name === existingName ||
           (name.length >= 6 && existingName.length >= 6 && editDistance(name, existingName) <= 2))) {
         numberedMatches.push(student);
@@ -72,6 +113,9 @@ function findMatchingStudent<T extends StudentIdentity>(students: Iterable<T>, i
     }
   }
 
+  if (prioritizeNumber && classroom && !classroom.endsWith('-XX') && classroom !== 'XX' && uniqueNumberCandidates.length) {
+    return uniqueNumberCandidates.length === 1 ? uniqueNumberCandidates[0] : undefined;
+  }
   const matches = numberedMatches.length ? numberedMatches : nameMatches;
   return matches.length === 1 ? matches[0] : undefined;
 }
@@ -333,14 +377,16 @@ export function mergeExamBundle(
       examOrder: examMeta.examOrder,
     };
 
-    const existing = findMatchingStudent(studentMap.values(), { ...item, sinif: cleanSinif });
+    const existing = findMatchingStudent(studentMap.values(), { ...item, sinif: cleanSinif }, true);
     if (existing) {
       matchedCount += 1;
       if ((!existing.numara || existing.numara === '0') && item.numara && item.numara !== '0') {
         existing.numara = item.numara;
       }
       existing.sinif = pickBetterClass(existing.sinif, cleanSinif);
-      existing.name = pickBetterName(existing.name, item.name);
+      if (normalizedStudentName(existing.name) === normalizedStudentName(item.name)) {
+        existing.name = pickBetterName(existing.name, item.name);
+      }
       const old = existing.exams.find(e => e.examId === examMeta.id);
       existing.exams = existing.exams.filter(e => e.examId !== examMeta.id);
       if (old && target) {

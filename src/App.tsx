@@ -460,7 +460,7 @@ export default function App() {
             onDeleteExam={handleDeleteExam}
             onRenameExam={handleRenameExam}
             onApplySessionCorrection={next => {
-              if (persistAndSet(next)) setBannerMessage({ type: 'info', text: 'Oturumlar cihazda tek kayıtta birleştirildi. Ortak arşiv için Buluta Yedekle’yi seçin.' });
+              if (persistAndSet(next)) setBannerMessage({ type: 'info', text: 'Kayıtlar cihazda birleştirildi. Ortak arşiv için Buluta Yedekle’yi seçin.' });
             }}
             onImportJson={handleImportJson}
           />
