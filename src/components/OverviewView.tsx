@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -43,6 +43,15 @@ import {
 } from '../utils/analytics';
 import { ChartKind, ChartTypeSelector, VIVID_PALETTE } from './ChartTypeSelector';
 import { exportSchoolArchiveToExcel } from '../utils/excelHandler';
+
+const PROGRESS_SUBJECT_COLORS = {
+  turkce: '#1D4ED8',
+  tarih: '#7C3AED',
+  din: '#0E7490',
+  ingilizce: '#B45309',
+  matematik: '#BE123C',
+  fen: '#047857',
+} as const;
 
 interface OverviewViewProps {
   state: ExamArchiveState;
@@ -218,16 +227,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       fen: ex.schoolSubjectNets?.fen ?? null,
     }));
   }, [sortedExams]);
+  const trendGradientId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const trendSeries = trendMode === 'subjects'
-    ? SUBJECT_LIST.map((s) => ({ key: s.key, label: s.label, color: s.color }))
+    ? SUBJECT_LIST.map((s) => ({ key: s.key, label: s.label, color: PROGRESS_SUBJECT_COLORS[s.key] }))
     : trendMode === 'lgs'
       ? ([
-          { key: 'okulLgs', label: 'Okul LGS Puanı', color: '#2563EB' },
-          { key: 'genelLgs', label: 'Genel LGS Puanı', color: '#047857' },
+          { key: 'okulLgs', label: 'Okul LGS Puanı', color: '#6D28D9' },
+          { key: 'genelLgs', label: 'Genel LGS Puanı', color: '#BE123C' },
         ] as const).filter((s) => s.key === 'okulLgs' || examTrendData.some((exam) => exam[s.key] != null))
       : ([
-          { key: 'okulNet', label: 'Okul Toplam Net', color: '#2563EB' },
-          { key: 'genelNet', label: 'Genel Toplam Net', color: '#047857' },
+          { key: 'okulNet', label: 'Okul Toplam Net', color: '#0369A1' },
+          { key: 'genelNet', label: 'Genel Toplam Net', color: '#A16207' },
         ] as const).filter((s) => s.key === 'okulNet' || examTrendData.some((exam) => exam[s.key] != null));
   const trendExam = examTrendData.find((ex) => ex.id === trendExamId) ?? examTrendData.at(-1);
   const showTrendPointValues = trendMode !== 'subjects' && trendChartType !== 'bar';
@@ -994,6 +1004,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               }}
               {...(trendChartType === 'bar' ? { barGap: 2, barCategoryGap: '9%' } : {})}
             >
+              {trendChartType === 'area' && (
+                <defs>
+                  {trendSeries.map(({ key, color }) => (
+                    <linearGradient key={key} id={`progress-fill-${trendGradientId}-${key}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor={color} stopOpacity={0.30} />
+                      <stop offset="100%" stopColor={color} stopOpacity={0.04} />
+                    </linearGradient>
+                  ))}
+                </defs>
+              )}
               <CartesianGrid strokeDasharray="3 3" stroke="#CBD5E1" vertical={trendChartType !== 'bar'} />
               <XAxis dataKey="name" interval={0}
                 padding={showTrendPointValues ? { left: 4, right: 4 } : undefined} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
@@ -1005,7 +1025,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     <LabelList dataKey={key} content={<ClassBarValue />} />
                   </Bar>
                 ) : trendChartType === 'line' ? (
-                  <Line key={key} type="monotone" dataKey={key} name={label} stroke={color} strokeWidth={2.5} dot={{ r: 4 }}>
+                  <Line key={key} type="monotone" dataKey={key} name={label} stroke={color} strokeWidth={2.5} dot={{ r: 4, fill: color, stroke: '#FFFFFF', strokeWidth: 1.25 }}>
                     {showTrendPointValues && (
                       <LabelList
                         dataKey={key}
@@ -1014,7 +1034,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     )}
                   </Line>
                 ) : (
-                  <Area key={key} type="monotone" dataKey={key} name={label} stroke={color} fill={color} fillOpacity={0.16} strokeWidth={2.5} dot={{ r: 3 }}>
+                  <Area key={key} type="monotone" dataKey={key} name={label} stroke={color} fill={`url(#progress-fill-${trendGradientId}-${key})`} fillOpacity={1} strokeWidth={2.5} dot={{ r: 4, fill: color, stroke: '#FFFFFF', strokeWidth: 1.25 }}>
                     {showTrendPointValues && (
                       <LabelList
                         dataKey={key}
