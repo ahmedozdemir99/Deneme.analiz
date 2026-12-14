@@ -1,3 +1,4 @@
+import { resolveVerifiedDenemeRole } from './utils/denemeRoleResolution';
 import type { User } from 'firebase/auth';
 import { FirebaseError } from 'firebase/app';
 import { collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
@@ -50,19 +51,32 @@ function isPermissionDenied(error: unknown) {
 }
 
 export async function readDenemeAccess(user: User): Promise<DenemeAccess> {
+  if (!user.emailVerified || !user.providerData.some(provider => provider.providerId === 'google.com')) {
+    throw new Error('Doğrulanmış Google hesabıyla giriş yapılmalı.');
+  }
   const config = await getDocFromServer(doc(sharedDb, 'denemeAccessConfig', 'studentPortal'));
   if (config.data()?.enabled !== true) {
     throw new Error('Öğrenci portalı bulutta etkin değil.');
   }
 
   if (user.email === administratorEmail) return { role: 'admin' };
-  const [profileRole, admin, legacy] = await Promise.all([
-    registerAccount(user),
-    getDocFromServer(doc(sharedDb, 'admins', user.uid)),
-    getDocFromServer(doc(sharedDb, 'denemeLegacyTeachers', user.uid)),
-  ]);
-  if (admin.exists()) return { role: 'admin' };
-  return { role: legacy.exists() ? 'teacher' : profileRole, profileRole };
+  const optionalDocumentExists = async (path: 'admins' | 'denemeLegacyTeachers') => {
+    try {
+      return (await getDocFromServer(doc(sharedDb, path, user.uid))).exists();
+    } catch (error) {
+      if (isPermissionDenied(error)) return false;
+      throw error;
+    }
+  };
+  return resolveVerifiedDenemeRole({
+    readTeacherApproval: async () => {
+      const profile = await getDocFromServer(accountDocument(user.uid));
+      return profile.exists() && profile.data().role === 'teacher';
+    },
+    readAdmin: () => optionalDocumentExists('admins'),
+    readLegacyTeacher: () => optionalDocumentExists('denemeLegacyTeachers'),
+    registerOrResolveStudentProfile: () => registerAccount(user),
+  });
 }
 
 export function watchDenemeProfileRole(uid: string, onRoleChange: (role: AccountRole) => void) {
