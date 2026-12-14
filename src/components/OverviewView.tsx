@@ -44,6 +44,11 @@ import {
 import { ChartKind, ChartTypeSelector, VIVID_PALETTE } from './ChartTypeSelector';
 import { exportSchoolArchiveToExcel } from '../utils/excelHandler';
 
+const PROGRESS_EXAM_COLORS = [
+  '#2563EB', '#7C3AED', '#047857', '#C2410C', '#BE185D',
+  '#0E7490', '#A16207', '#B91C1C', '#4338CA', '#4D7C0F',
+] as const;
+
 const PROGRESS_SUBJECT_COLORS = {
   turkce: '#1D4ED8',
   tarih: '#7C3AED',
@@ -215,6 +220,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       id: ex.id,
       name: `D${idx + 1}`,
       fullName: ex.name,
+      examColor: PROGRESS_EXAM_COLORS[idx % PROGRESS_EXAM_COLORS.length],
       okulLgs: ex.schoolAvgLgs ?? null,
       genelLgs: ex.generalAvgLgs ?? null,
       okulNet: ex.schoolAvgToplamNet ?? null,
@@ -240,6 +246,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           { key: 'genelNet', label: 'Genel Toplam Net', color: '#A16207' },
         ] as const).filter((s) => s.key === 'okulNet' || examTrendData.some((exam) => exam[s.key] != null));
   const trendExam = examTrendData.find((ex) => ex.id === trendExamId) ?? examTrendData.at(-1);
+  const colorTrendBarsByExam = trendChartType === 'bar' && trendMode !== 'subjects';
   const showTrendPointValues = trendMode !== 'subjects' && trendChartType !== 'bar';
   const pairedTrendLabels = showTrendPointValues && trendSeries.length > 1;
   const trendMinWidth = Math.max(260, (pairedTrendLabels ? 126 : showTrendPointValues ? 80 : 48) + examTrendData.length * (
@@ -1018,10 +1025,28 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <XAxis dataKey="name" interval={0}
                 padding={showTrendPointValues ? { left: 4, right: 4 } : undefined} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
               <YAxis width={36} tick={{ fontSize: 11, fill: '#475569' }} />
-              <Legend wrapperStyle={{ fontSize: '11px' }} />
+              {colorTrendBarsByExam ? (
+                <Legend content={
+                  <p className="pt-1 text-center text-[11px] text-slate-600">
+                    {trendSeries.length === 1
+                      ? `${trendSeries[0].label} · Renkler denemeleri gösterir`
+                      : 'Renkler denemeleri gösterir · Koyu: Okul · Açık: Genel'}
+                  </p>
+                } />
+              ) : (
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+              )}
               {trendSeries.map(({ key, label, color }, index) =>
                 trendChartType === 'bar' ? (
                   <Bar key={key} dataKey={key} name={label} fill={color} maxBarSize={40} radius={[4, 4, 0, 0]}>
+                    {colorTrendBarsByExam && examTrendData.map((exam) => (
+                      <Cell
+                        key={exam.id}
+                        fill={exam.examColor}
+                        fillOpacity={index === 0 ? 1 : 0.32}
+                        stroke={index === 0 ? undefined : exam.examColor}
+                      />
+                    ))}
                     <LabelList dataKey={key} content={<ClassBarValue />} />
                   </Bar>
                 ) : trendChartType === 'line' ? (
@@ -1066,7 +1091,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               {trendSeries.map(({ key, label, color }) => (
                 <div key={key} className="flex items-baseline gap-1.5">
                   <dt className="text-slate-600">{label}</dt>
-                  <dd className="font-bold tabular-nums" style={{ color }}>{formatTrNumber(trendExam[key] ?? undefined, 2)}</dd>
+                  <dd className="font-bold tabular-nums" style={{ color: colorTrendBarsByExam ? trendExam.examColor : color }}>{formatTrNumber(trendExam[key] ?? undefined, 2)}</dd>
                 </div>
               ))}
             </dl>
