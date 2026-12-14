@@ -1,3 +1,4 @@
+import { boundedCloudReads } from './boundedCloudReads';
 import { hasReportedLgsScore } from './analytics';
 import type { BranchExam } from './branchHistory';
 import { readBranchExams, readBranchBackup, mergeBranchBackup, updateBranchExams } from './branchArchive';
@@ -573,6 +574,13 @@ export async function readSharedBackupVersion(uid: string, version: SharedBackup
   return { archive: parsed.archive, branches: readBranchBackup(parsed.branches) };
 }
 
+export async function readSharedArchiveRevision(uid: string): Promise<string | null> {
+  verify(uid);
+  const snapshot = await getDocFromServer(doc(sharedDb, 'denemeArchives', SHARED));
+  verify(uid);
+  return cloudRevision(snapshot.data());
+}
+
 async function readSharedDocuments(uid: string) {
   verify(uid);
   const root = doc(sharedDb, 'denemeArchives', SHARED);
@@ -741,11 +749,11 @@ export async function replaceSharedSnapshot(
     const historyRef = history ? doc(sharedDb, 'denemeArchives', SHARED, 'versions', history.slot) : null;
     const historyBefore = historyRef ? await tx.get(historyRef) : null;
     if (history && (historyBefore?.data()?.revision ?? null) !== history.oldRevision) throw new Error('Yedek geçmişi başka bir cihazda değişti. Bulut değiştirilmedi.');
-    const updates = await Promise.all(changes.map(async ([key, value]) => {
+    const updates = await boundedCloudReads(changes, async ([key, value]) => {
       const ref = doc(sharedDb, 'denemeArchives', SHARED, value.group, value.id);
       return { key, value, ref, current: await tx.get(ref) };
-    }));
-    const deletes = await Promise.all(deletions.map(async ([key, old]) => ({ key, ref: old.ref, current: await tx.get(old.ref) })));
+    });
+    const deletes = await boundedCloudReads(deletions, async ([key, old]) => ({ key, ref: old.ref, current: await tx.get(old.ref) }));
     for (const { key, current } of [...updates, ...deletes]) {
       const old = existing.get(key);
       if (!!old !== current.exists() || !snapshotRevisionEqual(old?.data()?.updatedAt, current.data()?.updatedAt)) {
@@ -768,7 +776,7 @@ export async function replaceSharedSnapshot(
       examCount: exams.length, studentCount: students.length,
       createdAt: latest.exists() ? latest.data()!.createdAt : serverTimestamp(),
       lastBackupAt: serverTimestamp(), updatedAt: serverTimestamp() });
-  });
+  }, { maxAttempts: 2 });
   onProgress?.(changes.length + deletions.length + 1, changes.length + deletions.length + 1);
   return { timestamp: new Date(), branches, revision };
 }

@@ -16,6 +16,7 @@ import { ExamArchiveState } from '../types/exam';
 import {
   replaceSharedSnapshot,
   readSharedSnapshot,
+  readSharedArchiveRevision,
   mergeLocalAndCloudArchives,
 } from '../utils/cloudBackup';
 
@@ -81,6 +82,12 @@ function parseFriendlyError(error: unknown): { code: string | null; message: str
   const code = extractErrorCode(error);
   const raw = error instanceof Error ? error.message : String(error);
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (code === 'resource-exhausted' || code === 'firestore/resource-exhausted') {
+    return {
+      code: 'resource-exhausted',
+      message: 'Firebase bulut işlemini bir kullanım sınırı nedeniyle tamamlayamadı. Yerel arşiv ve önceki bulut yedeği korunur.',
+    };
+  }
   if (raw.startsWith('Ortak arşiv değişmiş')) return { code: 'stale-archive', message: raw };
 
   try {
@@ -249,9 +256,11 @@ export function useCloudBackup(
         let expected = imported ? undefined : (baseline.current?.revision ?? null);
         let reconciled = false;
         if (!imported) {
-          const cloud = await readSharedSnapshot(activeUser.uid);
+          const remoteRevision = await readSharedArchiveRevision(activeUser.uid);
           if (userRef.current?.uid !== activeUser.uid) return false;
-          if (cloud.revision !== expected) {
+          if (remoteRevision !== expected) {
+            const cloud = await readSharedSnapshot(activeUser.uid);
+            if (userRef.current?.uid !== activeUser.uid) return false;
             // Keep a recovery copy before reconciling two independent versions.
             await savePreMergeRecoveryCopy(activeUser.uid, makeArchiveJson(original, localBranches));
             if (userRef.current?.uid !== activeUser.uid) return false;
