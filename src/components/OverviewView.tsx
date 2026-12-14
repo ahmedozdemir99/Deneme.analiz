@@ -677,47 +677,46 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             />
           </div>
 
-          <div className="h-68 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className={subjectChartType === 'bar' ? 'h-72 w-full overflow-x-auto' : 'h-68 w-full'}>
+            <ResponsiveContainer width="100%" height="100%" minWidth={subjectChartType === 'bar' ? 312 : undefined}>
               {subjectChartType === 'bar' ? (
-                <BarChart data={subjectChartData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    labelFormatter={(_, payload) => payload?.[0]?.payload?.dersAd ?? ''}
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <BarChart
+                  data={subjectChartData}
+                  margin={{ top: 8, right: 6, left: 0, bottom: 4 }}
+                  barGap={2}
+                  barCategoryGap="9%"
+                  maxBarSize={38}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#CBD5E1" vertical={false} />
+                  <XAxis dataKey="ders" interval={0} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
+                  <YAxis width={28} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Bar
                     dataKey="sonrakiOrt"
                     name={compareExam ? 'Sonraki Deneme' : 'Okul Ort. Net'}
                     fill="#2563EB"
                     radius={[5, 5, 0, 0]}
                   >
-                    {!compareExam &&
-                      subjectChartData.map((entry) => (
-                        <Cell key={entry.ders} fill={entry.color} />
-                      ))}
+                    <LabelList dataKey="sonrakiOrt" content={<ClassBarValue />} />
                   </Bar>
                   {compareExam && (
                     <Bar
                       dataKey="oncekiOrt"
                       name="Önceki Deneme"
-                      fill="#F97316"
+                      fill="#C2410C"
                       radius={[5, 5, 0, 0]}
-                    />
+                    >
+                      <LabelList dataKey="oncekiOrt" content={<ClassBarValue />} />
+                    </Bar>
                   )}
                   <Bar
                     dataKey="genelOrt"
                     name="Genel Ort. Net"
-                    fill="#A855F7"
-                    fillOpacity={0.45}
+                    fill="#7C3AED"
                     radius={[5, 5, 0, 0]}
-                  />
+                  >
+                    <LabelList dataKey="genelOrt" content={<ClassBarValue />} />
+                  </Bar>
                 </BarChart>
               ) : subjectChartType === 'radar' ? (
                 <RadarChart data={subjectChartData} cx="50%" cy="50%" outerRadius="72%">
