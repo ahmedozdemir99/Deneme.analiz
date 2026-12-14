@@ -99,11 +99,17 @@ function findMatchingStudent<T extends StudentIdentity>(students: Iterable<T>, i
   const nameMatches: T[] = [];
 
   for (const student of students) {
-    if (normalizeClassName(student.sinif) !== classroom) continue;
-    const existingName = normalizedStudentName(student.name);
+    const oldRoom = normalizeClassName(student.sinif);
     const existingNumber = cleanStudentNo(student.numara);
+    const grade = classroom.match(/^\d+/)?.[0];
+    const compatibleUnknown = (classroom.endsWith('-XX') || oldRoom.endsWith('-XX'))
+      && !!grade && oldRoom.match(/^\d+/)?.[0] === grade;
+    if (prioritizeNumber && number && number === existingNumber && (oldRoom === classroom || compatibleUnknown)) {
+      if (grade) uniqueNumberCandidates.push(student);
+    }
+    if (oldRoom !== classroom) continue;
+    const existingName = normalizedStudentName(student.name);
     if (number && existingNumber) {
-      if (number === existingNumber) uniqueNumberCandidates.push(student);
       if (number === existingNumber && (name === existingName ||
           (name.length >= 6 && existingName.length >= 6 && editDistance(name, existingName) <= 2))) {
         numberedMatches.push(student);
@@ -113,7 +119,7 @@ function findMatchingStudent<T extends StudentIdentity>(students: Iterable<T>, i
     }
   }
 
-  if (prioritizeNumber && classroom && !classroom.endsWith('-XX') && classroom !== 'XX' && uniqueNumberCandidates.length) {
+  if (prioritizeNumber && uniqueNumberCandidates.length) {
     return uniqueNumberCandidates.length === 1 ? uniqueNumberCandidates[0] : undefined;
   }
   const matches = numberedMatches.length ? numberedMatches : nameMatches;

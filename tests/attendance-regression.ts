@@ -72,3 +72,8 @@ assert.equal(onImport.nextState.students[0].id,'old-card');
 assert.equal(onImport.nextState.students[0].exams.length,2);
 assert.equal(findDuplicateStudentCards({...duplicateArchive,students:[beforeProfile,{...newProfile,sinif:'8-B'}]}).length,0);
 console.log('Unique school number matches imports; disjoint history merges without score changes');
+const unknownClass=mergeExamBundle({exams:[oldExamMeta],students:[beforeProfile]},{...bundle,records:[{...bundle.records[0],numara:'571',name:'Eksik Ad',sinif:'8-XX'}]});
+assert.equal(unknownClass.nextState.students.length,1);
+assert.equal(unknownClass.nextState.students[0].name,'Deneme Kağan Örnek');
+assert.equal(unknownClass.nextState.students[0].sinif,'8-A');
+assert.equal(unknownClass.nextState.students[0].exams.length,2);
