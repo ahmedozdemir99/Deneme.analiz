@@ -93,6 +93,36 @@ function ClassBarValue({ value, viewBox }: LabelProps) {
   );
 }
 
+function TrendPointValue({
+  value,
+  viewBox,
+  color,
+  align,
+}: LabelProps & { color: string; align: 'left' | 'center' | 'right' }) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || !viewBox || !('x' in viewBox)) return null;
+  const { x, y } = viewBox;
+  if (x == null || y == null) return null;
+
+  return (
+    <text
+      className="trend-point-value"
+      x={x + (align === 'left' ? -4 : align === 'right' ? 4 : 0)}
+      y={y - 8}
+      textAnchor={align === 'left' ? 'end' : align === 'right' ? 'start' : 'middle'}
+      fontSize={11}
+      fontWeight={700}
+      fill={color}
+      stroke="#FFFFFF"
+      strokeWidth={2.5}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+      pointerEvents="none"
+    >
+      {formatTrNumber(value, 2)}
+    </text>
+  );
+}
+
 export const OverviewView: React.FC<OverviewViewProps> = ({
   state,
   onSelectStudent,
@@ -200,8 +230,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           { key: 'genelNet', label: 'Genel Toplam Net', color: '#047857' },
         ] as const).filter((s) => s.key === 'okulNet' || examTrendData.some((exam) => exam[s.key] != null));
   const trendExam = examTrendData.find((ex) => ex.id === trendExamId) ?? examTrendData.at(-1);
-  const trendMinWidth = Math.max(260, 48 + examTrendData.length * (
-    trendMode === 'subjects' && trendChartType === 'bar' ? 106 : 44
+  const showTrendPointValues = trendMode !== 'subjects' && trendChartType !== 'bar';
+  const pairedTrendLabels = showTrendPointValues && trendSeries.length > 1;
+  const trendMinWidth = Math.max(260, (pairedTrendLabels ? 126 : showTrendPointValues ? 80 : 48) + examTrendData.length * (
+    trendMode === 'subjects' && trendChartType === 'bar' ? 106 : pairedTrendLabels ? 88 : 44
   ));
   const TrendChart = trendChartType === 'bar' ? BarChart : trendChartType === 'line' ? LineChart : AreaChart;
 
@@ -954,22 +986,42 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <ResponsiveContainer width="100%" height="100%" minWidth={trendMinWidth}>
             <TrendChart
               data={examTrendData}
-              margin={{ top: 8, right: 16, left: 0, bottom: 4 }}
+              margin={{
+                top: showTrendPointValues ? 26 : 8,
+                right: pairedTrendLabels ? 46 : showTrendPointValues ? 25 : 16,
+                left: pairedTrendLabels ? 12 : 0,
+                bottom: 4,
+              }}
               {...(trendChartType === 'bar' ? { barGap: 2, barCategoryGap: '9%' } : {})}
             >
               <CartesianGrid strokeDasharray="3 3" stroke="#CBD5E1" vertical={trendChartType !== 'bar'} />
-              <XAxis dataKey="name" interval={0} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
+              <XAxis dataKey="name" interval={0}
+                padding={showTrendPointValues ? { left: 4, right: 4 } : undefined} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
               <YAxis width={36} tick={{ fontSize: 11, fill: '#475569' }} />
               <Legend wrapperStyle={{ fontSize: '11px' }} />
-              {trendSeries.map(({ key, label, color }) =>
+              {trendSeries.map(({ key, label, color }, index) =>
                 trendChartType === 'bar' ? (
                   <Bar key={key} dataKey={key} name={label} fill={color} maxBarSize={40} radius={[4, 4, 0, 0]}>
                     <LabelList dataKey={key} content={<ClassBarValue />} />
                   </Bar>
                 ) : trendChartType === 'line' ? (
-                  <Line key={key} type="monotone" dataKey={key} name={label} stroke={color} strokeWidth={2.5} dot={{ r: 4 }} />
+                  <Line key={key} type="monotone" dataKey={key} name={label} stroke={color} strokeWidth={2.5} dot={{ r: 4 }}>
+                    {showTrendPointValues && (
+                      <LabelList
+                        dataKey={key}
+                        content={<TrendPointValue color={color} align={pairedTrendLabels ? (index === 0 ? 'left' : 'right') : 'center'} />}
+                      />
+                    )}
+                  </Line>
                 ) : (
-                  <Area key={key} type="monotone" dataKey={key} name={label} stroke={color} fill={color} fillOpacity={0.16} strokeWidth={2.5} dot={{ r: 3 }} />
+                  <Area key={key} type="monotone" dataKey={key} name={label} stroke={color} fill={color} fillOpacity={0.16} strokeWidth={2.5} dot={{ r: 3 }}>
+                    {showTrendPointValues && (
+                      <LabelList
+                        dataKey={key}
+                        content={<TrendPointValue color={color} align={pairedTrendLabels ? (index === 0 ? 'left' : 'right') : 'center'} />}
+                      />
+                    )}
+                  </Area>
                 )
               )}
             </TrendChart>
