@@ -18,6 +18,8 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
+  LabelList,
+  type LabelProps,
   Tooltip,
   Legend,
 } from 'recharts';
@@ -46,6 +48,49 @@ interface OverviewViewProps {
   state: ExamArchiveState;
   onSelectStudent: (studentId: string) => void;
   onOpenUpload: () => void;
+}
+
+function ClassBarValue({ value, viewBox }: LabelProps) {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    !viewBox ||
+    !('x' in viewBox)
+  ) return null;
+
+  const { x, y, width, height } = viewBox;
+  if (x == null || y == null || width == null || height == null) return null;
+  const barHeight = Math.abs(height);
+  if (width < 9 || barHeight < 12) return null;
+
+  const label = formatTrNumber(value, 2);
+  const fontSize = Math.min(12, width - 3, (barHeight - 4) / (label.length * 0.72));
+  if (fontSize < 7) return null;
+
+  const cx = width / 2;
+  const cy = barHeight / 2;
+  return (
+    <svg x={x} y={Math.min(y, y + height)} width={width} height={barHeight} overflow="hidden" pointerEvents="none">
+      <text
+        className="class-bar-value"
+        x={cx}
+        y={cy}
+        transform={`rotate(-90 ${cx} ${cy})`}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={fontSize}
+        fontWeight={700}
+        fill="#FFFFFF"
+        stroke="#0F172A"
+        strokeOpacity={0.85}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+        paintOrder="stroke"
+      >
+        {label}
+      </text>
+    </svg>
+  );
 }
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
@@ -501,12 +546,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="sinif" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
                   <Bar
                     dataKey={classChartMetric}
                     name={classChartMetric === 'avgLgs' ? 'LGS Ort.' : 'Toplam Net Ort.'}
@@ -515,6 +554,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     {classRows.map((entry, idx) => (
                       <Cell key={entry.sinif} fill={VIVID_PALETTE[idx % VIVID_PALETTE.length]} />
                     ))}
+                    <LabelList dataKey={classChartMetric} content={<ClassBarValue />} />
                   </Bar>
                 </BarChart>
               ) : classChartType === 'hbar' ? (
