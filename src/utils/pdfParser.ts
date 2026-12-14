@@ -1,3 +1,4 @@
+import { combineNumberedPdfSessions } from './splitSessions';
 import { branchColumn, branchQuestionColumn, buildBranchResults, readBranchItems, validBranchColumns, type BranchTableColumn, type BranchItems, type BranchOptions, type BranchSourceRow } from './branchAnalysis';
 import { matchSubjectLabel as branchMatchSubjectLabel } from './examLabels';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -1580,7 +1581,7 @@ export async function parseExamPdf(
   // Strictly deduplicate students within the same PDF (handles multi-page reports or repeated sections)
   // Also skip absent / "Girmedi" rows with 0 score, 0 D, 0 Y, and 0 net so they never dilute averages
   const dedupedRecordsMap = new Map<string, ParsedExamBundle['records'][number]>();
-  for (const item of records) {
+  for (const item of combineNumberedPdfSessions(records)) {
     if (
       item.record.lgsPuan <= 0 &&
       item.record.toplam.dogru === 0 &&
@@ -1622,9 +1623,8 @@ export async function parseExamPdf(
   records.push(...uniqueRecords);
 
   // Compute school averages if not explicitly provided in header
-  const avgLgs =
-    okulListMeta.schoolAvgLgs ??
-    round2(records.reduce((s, r) => s + r.record.lgsPuan, 0) / records.length);
+  const validScores = records.map(r => r.record.lgsPuan).filter(score => Number.isFinite(score) && score > 0);
+  const avgLgs = okulListMeta.schoolAvgLgs ?? (validScores.length ? round2(validScores.reduce((sum, score) => sum + score, 0) / validScores.length) : undefined);
   const avgToplamNet =
     okulListMeta.schoolAvgToplamNet ??
     round2(records.reduce((s, r) => s + r.record.toplam.net, 0) / records.length);

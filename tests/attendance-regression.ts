@@ -29,3 +29,27 @@ const history = getStudentSummaryForExam({ ...merged.students[0], exams: [base, 
 assert.equal(history?.avgLgs, 320.35);
 assert.equal(history?.lgsDeltaPrev, undefined);
 console.log('Attendance states, missing scores, and non-destructive same-exam import verified');
+
+const { combineNumberedPdfSessions, findSessionNumberCorrections, applySessionNumberCorrection } = await import('../src/utils/splitSessions');
+const numeric = { ...base, subjects: { ...subjects, fen: result } };
+const inputPair = [
+  { ...bundle.records[0], numara:'0117', record:verbal },
+  { ...bundle.records[0], numara:'117', name:'Deneme Öğrencı', record:numeric },
+];
+const paired = combineNumberedPdfSessions(inputPair);
+assert.equal(paired.length, 1);
+assert.equal(paired[0].record.toplam.dogru, 2);
+assert.equal(paired[0].record.lgsPuan, 0);
+assert.equal(combineNumberedPdfSessions([inputPair[0],{...inputPair[1],numara:'1'}]).length,2);
+assert.equal(combineNumberedPdfSessions([...inputPair,inputPair[1]]).length,3);
+const [a,b] = [
+  { id:'verified', numara:'117', name:'Deneme Öğrenci', sinif:'8-A', exams:[{...base,examId:'old'}, verbal] },
+  { id:'duplicate', numara:'1', name:'Deneme Öğrenci', sinif:'8-A', exams:[numeric] },
+];
+const archive = { exams: bundle.examMeta ? [bundle.examMeta] : [], students:[a,b] };
+assert.equal(findSessionNumberCorrections(archive).length,1);
+const corrected=applySessionNumberCorrection(archive,'one','verified','duplicate');
+assert.equal(corrected.students.length,1);
+assert.deepEqual(corrected.students[0].exams[0],a.exams[0]);
+assert.equal(corrected.students[0].exams[1].toplam.dogru,2);
+console.log('Automatic same-number pairing and reviewed different-number correction verified');

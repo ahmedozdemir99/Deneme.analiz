@@ -1,3 +1,4 @@
+import { applySessionNumberCorrection, findSessionNumberCorrections } from '../utils/splitSessions';
 import { makeArchiveJson, readArchiveJson, readBranchExams } from '../utils/branchArchive';
 import type { BranchExam } from '../utils/branchHistory';
 import React, { useRef, useState } from 'react';
@@ -31,6 +32,7 @@ interface ExamArchiveViewProps {
   onOpenUpload: () => void;
   onDeleteExam: (examId: string) => void;
   onRenameExam: (examId: string, newName: string) => void;
+  onApplySessionCorrection?: (state: ExamArchiveState) => void;
   onImportJson: (state: ExamArchiveState, branches?: BranchExam[]) => Promise<void>;
 }
 
@@ -42,6 +44,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   onDeleteExam,
   onRenameExam,
   onImportJson,
+  onApplySessionCorrection,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
@@ -60,6 +63,8 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     }
     return result;
   }, [archive.students]);
+
+  const corrections = React.useMemo(() => onApplySessionCorrection ? findSessionNumberCorrections(archive) : [], [archive, onApplySessionCorrection]);
 
   const sortedExams = [...state.exams].sort((a, b) => a.examOrder - b.examOrder);
 
@@ -90,6 +95,27 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {corrections.length > 0 && (
+        <section aria-label="Oturum eşleştirme" className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <h2 className="font-bold text-amber-950">Oturum eşleştirme</h2>
+          <p className="mb-2 text-xs text-amber-900">Okul numaraları farklı olduğunda kayıtlar yalnızca onayla birleşir.</p>
+          {corrections.map(c => (
+            <div key={JSON.stringify([c.examId,c.keep.id,c.source.id])} className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200 py-2">
+              <div className="text-sm text-slate-900">
+                <strong>{c.keep.name}</strong> · {c.examName}
+                <p className="text-xs">{c.previousExams.length ? 'Önceki denemelerde ' + c.keep.numara + ': ' + c.previousExams.join(', ') + '.' : 'Önceki denemelerde bu numara doğrulanamadı.'} Kayıtlar: {c.keep.numara} ve {c.source.numara}.</p>
+              </div>
+              <button type="button" className="rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white"
+                onClick={() => {
+                  if (!window.confirm(c.source.numara + ' numaralı oturum, ' + c.keep.numara + ' numaralı öğrenciye bağlansın mı? Önceki denemeler değişmez. Tam sınav LGS puanı üretilmez.')) return;
+                  onApplySessionCorrection?.(applySessionNumberCorrection(archive,c.examId,c.keep.id,c.source.id));
+                }}>
+                {c.keep.numara} numarada birleştir
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900">Yüklenen Deneme Arşivi</h1>

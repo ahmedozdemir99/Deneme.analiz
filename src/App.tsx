@@ -1,3 +1,4 @@
+import { applySessionNumberCorrection, findSessionNumberCorrections } from './utils/splitSessions';
 import type { BranchExam } from './utils/branchHistory';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -141,6 +142,14 @@ export default function App() {
       for (const b of bundles) {
         const res = mergeExamBundle(current, b, targetExamId);
         current = res.nextState;
+        // Different numbers may be combined only for this import, after an exact
+        // name/class match and when a single number has an older exam history.
+        const importing = targetExamId ?? b.examMeta.id;
+        for (const candidate of findSessionNumberCorrections(current)) {
+          if (candidate.examId === importing && candidate.verified) {
+            current = applySessionNumberCorrection(current, importing, candidate.keep.id, candidate.source.id);
+          }
+        }
         totalRecords += b.records.length;
         totalMatched += res.matchedCount;
         totalNew += res.newStudentsCount;
@@ -450,6 +459,9 @@ export default function App() {
             onOpenUpload={() => setIsUploadOpen(true)}
             onDeleteExam={handleDeleteExam}
             onRenameExam={handleRenameExam}
+            onApplySessionCorrection={next => {
+              if (persistAndSet(next)) setBannerMessage({ type: 'info', text: 'Oturumlar cihazda tek kayıtta birleştirildi. Ortak arşiv için Buluta Yedekle’yi seçin.' });
+            }}
             onImportJson={handleImportJson}
           />
         ) : (
