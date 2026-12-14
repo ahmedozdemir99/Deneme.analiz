@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>Cloud recovery regression</title>
+<script type="module">
+  import { savePreMergeRecoveryCopy, RecoveryCopyError } from '/src/utils/cloudRecoveryCopy.ts';
+  window.runRecoveryRegression = async function () {
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const recoveryJson = JSON.stringify({ exams: [], students: [], padding: 'x'.repeat(6 * 1024 * 1024) });
+    const original = JSON.stringify({ exams: [{ id: 'local-original' }] });
+    localStorage.setItem('test-local-archive-original', original);
+    let legacyQuotaError = false;
+    try { localStorage.setItem('test-legacy-copy', recoveryJson); } catch (error) {
+      legacyQuotaError = error.name === 'QuotaExceededError';
+    }
+    assert(legacyQuotaError, 'Expected original localStorage quota failure');
+    await savePreMergeRecoveryCopy('synthetic-account', recoveryJson);
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('deneme-cloud-recovery:v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const saved = await new Promise((resolve, reject) => {
+        const request = db.transaction('pre-merge').objectStore('pre-merge').get('synthetic-account');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      assert(saved?.archiveJson === recoveryJson, 'Complete JSON must survive transaction completion');
+    } finally { db.close(); }
+    const open = indexedDB.open;
+    let savingFailedSafely = false;
+    indexedDB.open = () => { throw new DOMException('Storage blocked', 'SecurityError'); };
+    try { await savePreMergeRecoveryCopy('synthetic-account', '{"different":true}'); }
+    catch (error) { savingFailedSafely = error instanceof RecoveryCopyError; }
+    finally { indexedDB.open = open; }
+    assert(savingFailedSafely, 'Blocked device storage must stop the merge');
+    assert(localStorage.getItem('test-local-archive-original') === original, 'Original local archive changed');
+    return '6 MiB recovery copy saved, localStorage quota reproduced, blocked storage rejected, original unchanged';
+  };
+</script>

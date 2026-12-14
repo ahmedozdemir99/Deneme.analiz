@@ -1,3 +1,4 @@
+import { RecoveryCopyError, savePreMergeRecoveryCopy } from '../utils/cloudRecoveryCopy';
 import { cloudArchiveReceipt, revisionForLocalCopies, writeLocalBackupCopies } from '../utils/localBackupReceipt';
 import type { BranchExam } from '../utils/branchHistory';
 import { readBranchExams, updateBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
@@ -74,6 +75,9 @@ function extractErrorCode(error: unknown): string | null {
 }
 
 function parseFriendlyError(error: unknown): { code: string | null; message: string } {
+  if (error instanceof RecoveryCopyError) {
+    return { code: 'local-recovery-copy-failed', message: error.message + ' JSON yedeği indirip tarayıcı depolama izinlerini kontrol edin.' };
+  }
   const code = extractErrorCode(error);
   const raw = error instanceof Error ? error.message : String(error);
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
@@ -249,7 +253,11 @@ export function useCloudBackup(
           if (userRef.current?.uid !== activeUser.uid) return false;
           if (cloud.revision !== expected) {
             // Keep a recovery copy before reconciling two independent versions.
-            localStorage.setItem('deneme-before-cloud-merge:v1', makeArchiveJson(original, localBranches));
+            await savePreMergeRecoveryCopy(activeUser.uid, makeArchiveJson(original, localBranches));
+            if (userRef.current?.uid !== activeUser.uid) return false;
+            if (archiveRef.current !== original || JSON.stringify(readBranchExams()) !== JSON.stringify(localBranches)) {
+              throw new Error('Yedekleme sırasında yerel arşiv değişti. Yeniden deneyin.');
+            }
             source = mergeLocalAndCloudArchives(original, cloud.archive).merged;
             branches = mergeBranchBackup(cloud.branches, localBranches).exams;
             if (!window.confirm('Bulut arşivi güncellenmiş. Yerel ve bulut kayıtları birleştirilecek; mevcut bulut sonuçları korunacak. Cihazdaki arşivin güvenlik kopyası alındı. Devam edilsin mi?')) {
