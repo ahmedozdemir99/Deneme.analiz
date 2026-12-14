@@ -23,19 +23,37 @@ export function formatTrDelta(value: number | undefined, decimals = 2): string {
   return `${sign}${formatTrNumber(value, decimals)}`;
 }
 
-/**
- * Legacy records do not distinguish absent sessions from entirely blank sessions.
- * Require evidence of answers in both sessions; a positive overall score alone is insufficient.
- */
-export function isAttendedExamRecord(rec: StudentExamRecord | undefined | null): boolean {
-  if (!rec) return false;
+/** Missing or blank results do not prove a student was absent. */
+export function examParticipation(rec: StudentExamRecord | undefined | null): 'complete' | 'verbal' | 'numerical' | 'unconfirmed' | 'missing' {
+  if (!rec) return 'missing';
   const hasAnswers = (keys: SubjectKey[]) => keys.some((key) => {
     const score = rec.subjects?.[key];
     return !!score && (score.dogru > 0 || score.yanlis > 0 ||
       (Number.isFinite(score.net) && score.net !== 0));
   });
-  return hasAnswers(['turkce', 'tarih', 'din', 'ingilizce']) &&
-    hasAnswers(['matematik', 'fen']);
+  const verbal = hasAnswers(['turkce', 'tarih', 'din', 'ingilizce']);
+  const numerical = hasAnswers(['matematik', 'fen']);
+  return verbal && numerical ? 'complete' : verbal ? 'verbal' : numerical ? 'numerical' : 'unconfirmed';
+}
+
+export function isAttendedExamRecord(rec: StudentExamRecord | undefined | null): boolean {
+  return examParticipation(rec) === 'complete';
+}
+
+export function hasReportedLgsScore(score: number | undefined): score is number {
+  return typeof score === 'number' && Number.isFinite(score) && score > 0;
+}
+
+export function formatLgsScore(score: number | undefined, decimals = 2): string {
+  return hasReportedLgsScore(score) ? formatTrNumber(score, decimals) : '—';
+}
+
+export function participationLabel(rec: StudentExamRecord | undefined): string {
+  const status = examParticipation(rec);
+  if (status === 'verbal') return 'Sözel sonucu var';
+  if (status === 'numerical') return 'Sayısal sonucu var';
+  if (status === 'unconfirmed') return 'Katılım doğrulanmadı';
+  return status === 'complete' ? 'İki oturum' : 'Sonuç kaydı yok';
 }
 
 /** Build an analysis-only projection; never modify or delete archived records. */
@@ -50,7 +68,7 @@ export function buildAnalysisState(state: ExamArchiveState): ExamArchiveState {
     const records = students.flatMap(s => s.exams.filter(r => r.examId === ex.id));
     return {
       ...ex, studentCount: records.length,
-      schoolAvgLgs: mean(records, r => r.lgsPuan),
+      schoolAvgLgs: mean(records.filter(r => hasReportedLgsScore(r.lgsPuan)), r => r.lgsPuan),
       schoolAvgToplamNet: mean(records, r => r.toplam.net),
       schoolSubjectNets: Object.fromEntries(SUBJECT_LIST.map(s => [s.key, mean(records, r => r.subjects[s.key].net)])),
       // External population averages cannot be verified against the attendance rule.
@@ -67,7 +85,7 @@ export function buildAnalysisState(state: ExamArchiveState): ExamArchiveState {
       for (const s of SUBJECT_LIST) {
         subjects[s.key] = { ...subjects[s.key], sinifOrt: mean(group, r => r.subjects[s.key].net), kurumOrt: mean(school, r => r.subjects[s.key].net), genelOrt: undefined };
       }
-      return { ...record, subjects, okulOrtPuan: mean(school, r => r.lgsPuan), genelOrtPuan: undefined,
+      return { ...record, subjects, okulOrtPuan: mean(school.filter(r => hasReportedLgsScore(r.lgsPuan)), r => r.lgsPuan), genelOrtPuan: undefined,
         toplam: { ...record.toplam, sinifOrt: mean(group, r => r.toplam.net), kurumOrt: mean(school, r => r.toplam.net), genelOrt: undefined },
         dereceler: { sinif: rank(group), okul: rank(school) },
         katilimlar: { sinif: group.length, okul: school.length },
@@ -163,9 +181,9 @@ export function getStudentSummaryForExam(
     }
   }
 
-  const bestLgs = Math.max(...sorted.map((e) => e.lgsPuan));
-  const avgLgs =
-    sorted.reduce((sum, exam) => sum + exam.lgsPuan, 0) / sorted.length;
+  const scores = sorted.map(e => e.lgsPuan).filter(hasReportedLgsScore);
+  const bestLgs = scores.length ? Math.max(...scores) : Number.NaN;
+  const avgLgs = scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : Number.NaN;
   const avgNet =
     sorted.reduce((sum, exam) => sum + exam.toplam.net, 0) / sorted.length;
 
@@ -174,14 +192,15 @@ export function getStudentSummaryForExam(
     previous,
     first,
     examCount: sorted.length,
-    lgsDeltaPrev: previous
+    lgsDeltaPrev: previous && hasReportedLgsScore(latest.lgsPuan) && hasReportedLgsScore(previous.lgsPuan)
       ? Math.round((latest.lgsPuan - previous.lgsPuan) * 1000) / 1000
       : undefined,
     netDeltaPrev: previous
       ? Math.round((latest.toplam.net - previous.toplam.net) * 100) / 100
       : undefined,
     lgsDeltaFirst:
-      targetIdx >= 1 ? Math.round((latest.lgsPuan - first.lgsPuan) * 1000) / 1000 : undefined,
+      targetIdx >= 1 && hasReportedLgsScore(latest.lgsPuan) && hasReportedLgsScore(first.lgsPuan)
+        ? Math.round((latest.lgsPuan - first.lgsPuan) * 1000) / 1000 : undefined,
     netDeltaFirst:
       targetIdx >= 1 ? Math.round((latest.toplam.net - first.toplam.net) * 100) / 100 : undefined,
     bestLgs,

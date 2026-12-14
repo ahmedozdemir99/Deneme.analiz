@@ -804,7 +804,10 @@ function parseTabularListPage(
     }
 
     // Distinguish Total Net (<= 90) vs LGS Score (typically 100..500)
-    const lgsCandidate = decimals.find((d) => d.val > 95 && d.val <= 500);
+    const lgsRange = layout.lgsRange;
+    const lgsCandidate = decimals.find(d => d.val >= 100 && d.val <= 500) ?? (lgsRange
+      ? ints.find(d => d.x >= lgsRange[0] && d.x <= lgsRange[1] && d.val >= 100 && d.val <= 500)
+      : undefined);
     const netCandidate = decimals.find((d) => d !== lgsCandidate && d.val >= -30 && d.val <= 90);
     if (netCandidate) topNet = netCandidate.val;
     if (lgsCandidate) lgsPuan = lgsCandidate.val;
@@ -815,11 +818,6 @@ function parseTabularListPage(
       bos: topB,
       net: topNet,
     });
-
-    // Estimate LGS if the summary PDF did not include an LGS score column
-    if (lgsPuan === 0 && toplam.net > 0) {
-      lgsPuan = round2(Math.min(500, Math.max(100, 190 + toplam.net * 3.45)));
-    }
 
     // Dereceler (if present to the right of LGS)
     const dereceler: ExamRanks = {};
@@ -1045,20 +1043,22 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
   const dereceler: ExamRanks = {};
   let katilimlar: ExamParticipants | undefined;
 
-  const lgsLine = leftLines.find((l) =>
-    l.tokens.some((t) => /^(LGS|LGS PUANI|PUAN)$/i.test(normalizeTurkish(t.str)))
-  );
-  if (lgsLine) {
-    const nums = lgsLine.tokens
-      .filter((t) => t.x > 60)
-      .flatMap(splitMergedNumericToken);
-    const decimals = nums
-      .filter((t) => isDecimalStr(t.str))
-      .map((t) => ({ x: t.x, val: parseTrNumber(t.str)! }))
-      .filter((o) => Number.isFinite(o.val))
-      .sort((a, b) => a.x - b.x);
-    if (decimals[0]) lgsPuan = decimals[0].val;
-    if (decimals[1]) genelOrtPuan = decimals[1].val;
+  // A column title ("Puan") can appear above the actual LGS result row.
+  // Only accept a labelled line with a real score; prefer the explicit LGS row.
+  const scoreRows = leftLines.flatMap(line => {
+    const label = line.tokens.find(t => /^(LGS|LGS PUANI|PUAN)$/i.test(normalizeTurkish(t.str)));
+    if (!label) return [];
+    const nums = line.tokens.filter(t => t.x > label.x + label.width).flatMap(splitMergedNumericToken);
+    const scores = nums.filter(t => isDecimalStr(t.str))
+      .map(t => parseTrNumber(t.str))
+      .filter((value): value is number => value !== null && value >= 100 && value <= 500);
+    return scores.length ? [{ nums, scores, explicit: normalizeTurkish(label.str) !== 'PUAN' }] : [];
+  });
+  const resultScoreRow = scoreRows.find(row => row.explicit) ?? scoreRows[0];
+  if (resultScoreRow) {
+    const { nums, scores } = resultScoreRow;
+    lgsPuan = scores[0];
+    genelOrtPuan = scores[1];
 
     // Extract ranks using X-position relative to score columns
     const rankNums = nums
@@ -1611,6 +1611,7 @@ export async function parseExamPdf(
         sinif: chosen.sinif && !chosen.sinif.endsWith('-XX') ? chosen.sinif : other.sinif,
         record: {
           ...chosen.record,
+          lgsPuan: chosen.record.lgsPuan > 0 ? chosen.record.lgsPuan : other.record.lgsPuan,
           kazanimlar: mergedKazanimlar,
         },
       });

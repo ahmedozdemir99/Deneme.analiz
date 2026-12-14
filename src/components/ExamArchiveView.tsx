@@ -19,7 +19,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { ExamArchiveState } from '../types/exam';
-import { formatTrNumber } from '../utils/analytics';
+import { examParticipation, formatTrNumber } from '../utils/analytics';
 import { downloadExcelTemplate, exportSchoolArchiveToExcel } from '../utils/excelHandler';
 import { UseCloudBackupResult } from '../hooks/useCloudBackup';
 import { formatBackupTime } from './CloudBackupControl';
@@ -48,6 +48,18 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
+
+  const partialCounts = React.useMemo(() => {
+    const result = new Map<string, number>();
+    for (const student of archive.students) {
+      const partial = new Set(student.exams.filter(r => {
+        const status = examParticipation(r);
+        return status === 'verbal' || status === 'numerical';
+      }).map(r => r.examId));
+      for (const id of partial) result.set(id, (result.get(id) ?? 0) + 1);
+    }
+    return result;
+  }, [archive.students]);
 
   const sortedExams = [...state.exams].sort((a, b) => a.examOrder - b.examOrder);
 
@@ -358,6 +370,9 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                     </td>
                     <td className="px-3 py-3 text-right font-mono text-xs font-semibold text-slate-800 tabular-nums">
                       {ex.studentCount}
+                      {(partialCounts.get(ex.id) ?? 0) > 0 && (
+                        <div className="mt-1 text-[10px] font-medium text-amber-700">+{partialCounts.get(ex.id)} tek oturum sonucu</div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right font-mono text-xs font-bold text-slate-900 tabular-nums">
                       {formatTrNumber(ex.schoolAvgLgs, 2)}

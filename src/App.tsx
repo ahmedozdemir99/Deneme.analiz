@@ -430,6 +430,7 @@ export default function App() {
         ) : activeTab === 'leaderboard' ? (
           <LeaderboardView
             state={analysis}
+            archive={archive}
             onSelectStudent={handleSelectStudent}
             onOpenUpload={() => setIsUploadOpen(true)}
           />

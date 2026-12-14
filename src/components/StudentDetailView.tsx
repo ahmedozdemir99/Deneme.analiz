@@ -48,6 +48,7 @@ import {
   buildStudentSubjectDiagnostics,
   exportStudentArchiveCsv,
   formatTrDelta,
+  formatLgsScore,
   formatTrNumber,
   getSortedExams,
   getStudentProgressSummary,
@@ -309,7 +310,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                 Son LGS Puanı
               </span>
               <span className="mt-1 block font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                {formatTrNumber(latest.lgsPuan, 2)}
+                {formatLgsScore(latest.lgsPuan)}
               </span>
               {lgsDeltaPrev !== undefined ? (
                 <span
@@ -855,7 +856,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                         {formatTrNumber(ex.toplam.net, 2)}
                       </td>
                       <td className="px-3 py-2.5 text-right font-bold text-slate-900">
-                        <div>{formatTrNumber(ex.lgsPuan, 2)}</div>
+                        <div>{formatLgsScore(ex.lgsPuan)}</div>
                         {deltaLgs !== undefined && (
                           <div
                             className={`text-[10px] font-medium ${
@@ -1026,7 +1027,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-right font-bold text-slate-900">
-                        {formatTrNumber(ex.lgsPuan, 2)}
+                        {formatLgsScore(ex.lgsPuan)}
                       </td>
                     </tr>
                   );

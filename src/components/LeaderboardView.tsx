@@ -35,12 +35,13 @@ import {
   StudentExamRecord,
   StudentProfile,
 } from '../types/exam';
-import { formatTrDelta, formatTrNumber, getAttendedExams } from '../utils/analytics';
+import { formatLgsScore, formatTrDelta, formatTrNumber, getAttendedExams, participationLabel } from '../utils/analytics';
 import { exportLeaderboardToExcel } from '../utils/excelHandler';
 import { VIVID_PALETTE } from './ChartTypeSelector';
 
 interface LeaderboardViewProps {
   state: ExamArchiveState;
+  archive?: ExamArchiveState;
   onSelectStudent: (studentId: string) => void;
   onOpenUpload: () => void;
 }
@@ -93,9 +94,11 @@ function getRankBadgeStyle(rank: number): string {
 
 export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   state,
+  archive = state,
   onSelectStudent,
   onOpenUpload,
 }) => {
+  const rawResults = useMemo(() => new Map(archive.students.map(student => [student.id, new Map(student.exams.map(record => [record.examId, record]))])), [archive.students]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [selectedSubject, setSelectedSubject] = useState<SubjectKey | 'ALL'>('ALL');
@@ -1017,16 +1020,16 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                     </span>
                                   </div>
                                   <div className="text-[10px] font-medium text-slate-500">
-                                    {formatTrNumber(rec.lgsPuan, 2)} p
+                                    {formatLgsScore(rec.lgsPuan)} p
                                   </div>
                                 </div>
                               )
                             ) : (
                               <span
                                 className="text-[10px] font-medium text-slate-400"
-                                title="Öğrenci bu denemeye girmedi — ortalamasına dahil edilmez"
+                                title="Tam sınav ortalamasına dahil edilmedi"
                               >
-                                Girmedi
+                                {participationLabel(rawResults.get(row.student.id)?.get(ex.id))}
                               </span>
                             )}
                           </td>
@@ -1085,7 +1088,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                         {eIdx + 1}. Deneme — {ex.name}
                                         {!rec && (
                                           <span className="ml-2 text-[10px] font-medium text-amber-700">
-                                            (Girmedi · ortalamaya dahil değil)
+                                            ({participationLabel(rawResults.get(row.student.id)?.get(ex.id))} · ortalamaya dahil değil)
                                           </span>
                                         )}
                                       </td>
@@ -1110,7 +1113,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                         {rec ? formatTrNumber(rec.toplam.net, 2) : '—'}
                                       </td>
                                       <td className="px-3 py-2 text-right font-mono font-bold text-slate-900 tabular-nums">
-                                        {rec && rec.lgsPuan > 0 ? formatTrNumber(rec.lgsPuan, 2) : '—'}
+                                        {rec && rec.lgsPuan > 0 ? formatLgsScore(rec.lgsPuan) : '—'}
                                       </td>
                                     </tr>
                                   );
@@ -1379,7 +1382,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                             {rec ? formatTrNumber(rec.toplam.net, 2) : '—'}
                           </td>
                           <td className="border-r border-slate-300 bg-slate-50/70 px-2.5 py-2 text-right font-mono text-[11px] font-bold text-slate-900 tabular-nums">
-                            {rec && rec.lgsPuan > 0 ? formatTrNumber(rec.lgsPuan, 2) : '—'}
+                            {rec && rec.lgsPuan > 0 ? formatLgsScore(rec.lgsPuan) : '—'}
                           </td>
                         </React.Fragment>
                       );

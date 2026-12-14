@@ -8,7 +8,7 @@ import {
   StudentProfile,
 } from '../types/exam';
 import { buildStudentKey, normalizeClassName, normalizeTurkish } from './examLabels';
-import { isAttendedExamRecord } from './analytics';
+import { hasReportedLgsScore, isAttendedExamRecord } from './analytics';
 
 const STORAGE_KEY = 'lgs_deneme_arsivi_v1';
 
@@ -150,6 +150,7 @@ function mergeStudentExamRecords(
       const loser = recRichness >= prevRichness ? prev : rec;
       byExamId.set(targetId, {
         ...winner,
+        lgsPuan: hasReportedLgsScore(winner.lgsPuan) ? winner.lgsPuan : loser.lgsPuan,
         kazanimlar:
           (winner.kazanimlar?.length ?? 0) >= (loser.kazanimlar?.length ?? 0)
             ? winner.kazanimlar
@@ -345,7 +346,9 @@ export function mergeExamBundle(
       if (old && target) {
         const preferred = isAttendedExamRecord(updatedRecord) || (!isAttendedExamRecord(old) && hasExamResult(updatedRecord))
           ? updatedRecord : old;
-        existing.exams.push({ ...preferred, kazanimlar: updatedRecord.kazanimlar.length ? updatedRecord.kazanimlar : old.kazanimlar });
+        existing.exams.push({ ...preferred,
+          lgsPuan: hasReportedLgsScore(updatedRecord.lgsPuan) ? updatedRecord.lgsPuan : old.lgsPuan,
+          kazanimlar: updatedRecord.kazanimlar.length ? updatedRecord.kazanimlar : old.kazanimlar });
       } else existing.exams.push(updatedRecord);
     } else {
       newStudentsCount += 1;

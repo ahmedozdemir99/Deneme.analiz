@@ -13,6 +13,7 @@ import {
 import { ExamMeta, SUBJECT_LIST, SUBJECT_MAP, StudentProfile } from '../types/exam';
 import {
   formatTrDelta,
+  formatLgsScore,
   formatTrNumber,
   getAttendedExams,
   getStudentSummaryForExam,
@@ -422,7 +423,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                       </span>
                       <div className="mt-0.5 flex items-baseline gap-2">
                         <span className="font-mono text-xl font-bold text-slate-900 tabular-nums">
-                          {formatTrNumber(showAverages ? summary.avgLgs : latest.lgsPuan, 2)}
+                          {formatLgsScore(showAverages ? summary.avgLgs : latest.lgsPuan)}
                         </span>
                         {!showAverages && lgsDeltaPrev !== undefined ? (
                           <span
@@ -612,7 +613,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 tabular-nums">
-                      {formatTrNumber(showAverages ? summary.avgLgs : latest.lgsPuan, 2)}
+                      {formatLgsScore(showAverages ? summary.avgLgs : latest.lgsPuan)}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono text-xs text-slate-600 tabular-nums">
                       {showAverages ? `#${averageRanks.get(student.id)}` : latest.dereceler.okul ? `#${latest.dereceler.okul}` : '—'}

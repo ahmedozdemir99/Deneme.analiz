@@ -1,3 +1,4 @@
+import { hasReportedLgsScore } from './analytics';
 import type { BranchExam } from './branchHistory';
 import { readBranchExams, readBranchBackup, mergeBranchBackup, updateBranchExams } from './branchArchive';
 import {
@@ -482,7 +483,13 @@ function mergePreservingRecords(preferred: ExamArchiveState, fallback: ExamArchi
     const old = students.get(student.id);
     if (old && (!sameStudent(old, student))) throw new Error('Öğrenci kimliği çakışıyor (' + student.id + '). Arşiv korunmuştur.');
     const records = new Map((old?.exams ?? []).map(r => [r.examId, r]));
-    for (const record of student.exams) if (!records.has(record.examId)) records.set(record.examId, record);
+    for (const record of student.exams) {
+      const existing = records.get(record.examId);
+      if (!existing) records.set(record.examId, record);
+      else if (!hasReportedLgsScore(existing.lgsPuan) && hasReportedLgsScore(record.lgsPuan)) {
+        records.set(record.examId, { ...existing, lgsPuan: record.lgsPuan });
+      }
+    }
     students.set(student.id, { ...(old ?? student), exams: [...records.values()] });
   }
   return { exams: [...exams.values()].sort((a,b) => a.examOrder-b.examOrder), students: [...students.values()] };
