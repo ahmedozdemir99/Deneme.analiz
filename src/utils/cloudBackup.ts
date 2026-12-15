@@ -1,3 +1,4 @@
+import { decodeBackupHistory, encodeBackupHistory } from '../standalone/backupHistoryCodec';
 import { LOWER_GRADES, gradeChunks, gradesFromChunks, validateLowerGrades } from '../standalone/lowerGradeArchives';
 import { boundedCloudReads } from './boundedCloudReads';
 import { hasReportedLgsScore } from './analytics';
@@ -576,7 +577,7 @@ export async function readSharedBackupVersion(uid: string, version: SharedBackup
   if (after.data()?.revision !== meta.revision || chunks.some(chunk => !chunk.exists() || chunk.data()?.revision !== meta.revision || typeof chunk.data()?.content !== 'string')) {
     throw new Error('Yedek sürümü değişti veya eksik. Listeyi yenileyin.');
   }
-  const parsed = JSON.parse(chunks.map(chunk => chunk.data()!.content).join('')) as { archive: ExamArchiveState; branches: BranchExam[] };
+  const parsed = JSON.parse(await decodeBackupHistory(chunks.map(chunk => chunk.data()!.content).join(''))) as { archive: ExamArchiveState; branches: BranchExam[] };
   if (!Array.isArray(parsed.archive?.exams) || !Array.isArray(parsed.archive?.students) ||
       parsed.archive.exams.length !== meta.examCount || parsed.archive.students.length !== meta.studentCount ||
       !Array.isArray(parsed.branches) || parsed.branches.length !== meta.branchCount) throw new Error('Yedek sürümü doğrulanamadı.');
@@ -650,7 +651,7 @@ export async function replaceSharedSnapshot(
   uid: string, displayName: string, archive: ExamArchiveState, branchExams: BranchExam[] | undefined,
   onProgress?: (completed: number, total: number) => void,
   expectedRevision?: string | null,
-): Promise<{ timestamp: Date; branches: BranchExam[]; revision: string } | null> {
+): Promise<{ timestamp: Date; branches: BranchExam[]; revision: string; unchanged?: boolean } | null> {
   verify(uid);
   const { root, before, groups } = await readSharedDocuments(uid);
   // A backup made on a device with only lower grades cannot erase the shared LGS archive.
@@ -728,6 +729,12 @@ export async function replaceSharedSnapshot(
     return snapshotFingerprint(snapshotPayload(old.data())) !== snapshotFingerprint(snapshotPayload(value.fields));
   });
   const deletions = [...existing.entries()].filter(([key]) => !desired.has(key));
+  // An identical archive is already backed up; don't create a new root or history revision.
+  const last = before.data()?.lastBackupAt;
+  if (!changes.length && !deletions.length && oldRevision && last instanceof Timestamp) {
+    verify(uid);
+    return { timestamp: last.toDate(), branches, revision: oldRevision, unchanged: true };
+  }
   // Preserve the previous complete shared snapshot in one of five bounded history slots.
   const previousArchive: ExamArchiveState = {
     exams: groups.find(g => g.group === 'exams')!.snapshot.docs.map(d => snapshotPayload(d.data()) as unknown as ExamMeta),
@@ -740,7 +747,7 @@ export async function replaceSharedSnapshot(
     const versions = await listSharedBackupVersions(uid);
     const slot = HISTORY_SLOTS.find(key => !versions.some(v => v.slot === key)) ?? versions[versions.length - 1].slot;
     const previous = versions.find(v => v.slot === slot);
-    const json = JSON.stringify({ archive: previousArchive, branches: previousBranches });
+    const json = await encodeBackupHistory(JSON.stringify({ archive: previousArchive, branches: previousBranches }));
     const chunks: string[] = [];
     for (let i = 0; i < json.length;) {
       let end = Math.min(i + HISTORY_CHUNK, json.length);
@@ -762,7 +769,6 @@ export async function replaceSharedSnapshot(
   if (changes.length + deletions.length + historyWrites > 499) {
     throw new Error('Tek seferde güvenli kaydedilebilecek değişiklik sınırı aşıldı. Bulut değiştirilmedi; JSON yedeğinizi saklayın.');
   }
-  const last = before.data()?.lastBackupAt;
   const lastText = last instanceof Timestamp ? last.toDate().toLocaleString('tr-TR') : 'bilinmiyor';
   const message = [
     'ORTAK BULUT ARŞİVİNİ GÜNCELLE',

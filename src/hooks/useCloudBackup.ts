@@ -85,7 +85,7 @@ function parseFriendlyError(error: unknown): { code: string | null; message: str
   if (code === 'resource-exhausted' || code === 'firestore/resource-exhausted') {
     return {
       code: 'resource-exhausted',
-      message: 'Firebase bulut işlemini bir kullanım sınırı nedeniyle tamamlayamadı. Yerel arşiv ve önceki bulut yedeği korunur.',
+      message: 'Firebase bu işlemi kullanım sınırı nedeniyle durdurdu. Yerel arşiv ve önceki bulut yedeği korunur. Kota dolduysa Türkiye saatiyle yaklaşık 10.00 (yaz) veya 11.00 (kış) sonrasında yeniden deneyin.',
     };
   }
   if (raw.startsWith('Ortak arşiv değişmiş')) return { code: 'stale-archive', message: raw };
@@ -309,6 +309,7 @@ export function useCloudBackup(
           writeBaseline(baseline.current.key, baseline.current.revision);
         }
         persistBackupTimestamp(saved.timestamp);
+        if (saved.unchanged && !imported) onNotify?.({ type: 'info', text: 'Arşiv zaten bulutta güncel. Yeni yazma yapılmadı.' });
         setSyncStatus(pendingExamIdsRef.current.size ? 'pending' : 'synced');
         return true;
       } catch (error) {
