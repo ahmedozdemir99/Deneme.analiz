@@ -1376,6 +1376,7 @@ export async function parseExamPdf(
   };
   const okulListRows: OkulListRow[] = [];
   const sonucPages: ParsedSonucBelgesi[] = [];
+  const seenReportGrades = new Set<number>();
   let activeTabularLayout: DynamicTableLayout | null = null;
 
   for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
@@ -1418,7 +1419,13 @@ export async function parseExamPdf(
     ) {
       activeTabularLayout = null;
       const parsed = parseAkbimPage(tokens) ?? parseSonucBelgesiPage(tokens, pageWidth, lowerGrade);
-      if (parsed) sonucPages.push(parsed);
+      if (parsed) {
+        sonucPages.push(parsed);
+        if (lowerGrade) {
+          const gradeHeading = /(?:^| )([5-8]) SINIF(?: |$)/g;
+          for (const match of headerProbe.matchAll(gradeHeading)) seenReportGrades.add(Number(match[1]));
+        }
+      }
       options?.onProgress?.(pageNum, totalPages);
       continue;
     }
@@ -1670,7 +1677,8 @@ export async function parseExamPdf(
   records.length = 0;
   records.push(...uniqueRecords);
 
-  if (lowerGrade) reviewLowerPdfSections(records, lowerGrade, options?.lowerPdfSectionCorrection);
+  if (lowerGrade) reviewLowerPdfSections(records, lowerGrade, options?.lowerPdfSectionCorrection,
+    seenReportGrades.size === 1 && seenReportGrades.has(lowerGrade) ? lowerGrade : undefined);
 
   // Compute school averages if not explicitly provided in header
   const validScores = records.map(r => r.record.lgsPuan).filter(score => Number.isFinite(score) && score > 0);

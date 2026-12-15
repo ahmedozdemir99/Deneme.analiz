@@ -20,7 +20,9 @@ export type LowerPdfSectionCorrection = { from: string; to: string };
 
 export class LowerPdfSectionConflict extends Error {
   constructor(public readonly correction: LowerPdfSectionCorrection) {
-    super('PDF’de ' + correction.from + ' görünen bir öğrenci var. Okulda doğru şubesi ' + correction.to + ' ise yalnızca bu kaydı düzelterek yükleyebilirsiniz. Arşive henüz kayıt eklenmedi.');
+    super(!correction.from
+      ? 'PDF’de bir öğrencinin şubesi boş. İsterseniz bu kaydı şubesi belirsiz (' + correction.to + ') olarak ekleyebilirsiniz. Arşive henüz kayıt eklenmedi.'
+      : 'PDF’de ' + correction.from + ' görünen bir öğrenci var. Okulda doğru şubesi ' + correction.to + ' ise yalnızca bu kaydı düzelterek yükleyebilirsiniz. Arşive henüz kayıt eklenmedi.');
   }
 }
 
@@ -29,14 +31,18 @@ export function reviewLowerPdfSections(
   records: ParsedExamBundle['records'],
   grade: LowerGrade,
   approval?: LowerPdfSectionCorrection,
+  confirmedReportGrade?: number,
 ): void {
   const conflicts = records.filter(row => !lowerGradeClass(row.sinif, grade));
   if (conflicts.length !== 1 || records.length < 2) return;
   const row = conflicts[0];
   const from = sourceLowerGradeClass(row.sinif, grade);
-  const to = from.replace(/^\d+/, String(grade));
+  // XX marks an unknown branch, never a guessed classroom. Allow it only when
+  // the report itself declares this grade and the other results corroborate it.
+  const missing = !row.sinif.trim() && confirmedReportGrade === grade;
+  const to = missing ? grade + '-XX' : from.replace(/^\d+/, String(grade));
   const number = (row.numara || '').replace(/\D/g, '').replace(/^0+/, '');
-  if (!number || !from || from.endsWith('-XX') || !lowerGradeClass(to, grade) ||
+  if (!number || (!from && !missing) || from.endsWith('-XX') || !lowerGradeClass(to, grade) ||
       records.some(other => other !== row && (other.numara || '').replace(/\D/g, '').replace(/^0+/, '') === number)) return;
   if (!approval || approval.from !== from || approval.to !== to) throw new LowerPdfSectionConflict({ from, to });
   row.sinif = to;

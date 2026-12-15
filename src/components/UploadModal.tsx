@@ -411,7 +411,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     className="deneme-button mt-2 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-red-100"
                     onClick={() => void handleParseAll(sectionReview)}
                   >
-                    {sectionReview.correction.from} → {sectionReview.correction.to} olarak düzelt ve yükle
+                    {sectionReview.correction.from
+                      ? `${sectionReview.correction.from} → ${sectionReview.correction.to} olarak düzelt ve yükle`
+                      : `Şube belirsiz (${sectionReview.correction.to}) olarak yükle`}
                   </button>
                 )}
               </div>
