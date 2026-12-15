@@ -1,3 +1,5 @@
+import { examPresentation } from '../utils/examPresentation';
+import type { LowerGrade, LowerGradeArchive } from '../types/exam';
 import { findDuplicateStudentCards, mergeDuplicateStudentCards } from '../utils/storage';
 import { applySessionNumberCorrection, findSessionNumberCorrections } from '../utils/splitSessions';
 import { makeArchiveJson, readArchiveJson, readBranchExams } from '../utils/branchArchive';
@@ -28,19 +30,23 @@ import { formatBackupTime } from './CloudBackupControl';
 
 interface ExamArchiveViewProps {
   state: ExamArchiveState;
+  lowerGrade?: LowerGrade;
+  onOpenExam?: (examId: string) => void;
   archive: ExamArchiveState;
   cloud: UseCloudBackupResult;
   onOpenUpload: () => void;
   onDeleteExam: (examId: string) => void;
   onRenameExam: (examId: string, newName: string) => void;
   onApplySessionCorrection?: (state: ExamArchiveState) => void;
-  onImportJson: (state: ExamArchiveState, branches?: BranchExam[]) => Promise<void>;
+  onImportJson?: (state: ExamArchiveState, branches?: BranchExam[]) => Promise<void>;
   onRestoreJsonLocal?: (state: ExamArchiveState, branches?: BranchExam[]) => void;
 }
 
 export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   state,
   archive,
+  lowerGrade,
+  onOpenExam,
   cloud,
   onOpenUpload,
   onDeleteExam,
@@ -49,6 +55,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   onRestoreJsonLocal,
   onApplySessionCorrection,
 }) => {
+  const { pointMean } = examPresentation(lowerGrade);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -60,21 +67,21 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     const result = new Map<string, number>();
     for (const student of archive.students) {
       const partial = new Set(student.exams.filter(r => {
-        const status = examParticipation(r);
+        const status = examParticipation(r, lowerGrade);
         return status === 'verbal' || status === 'numerical';
       }).map(r => r.examId));
       for (const id of partial) result.set(id, (result.get(id) ?? 0) + 1);
     }
     return result;
-  }, [archive.students]);
+  }, [archive.students, lowerGrade]);
 
-  const corrections = React.useMemo(() => onApplySessionCorrection ? findSessionNumberCorrections(archive) : [], [archive, onApplySessionCorrection]);
+  const corrections = React.useMemo(() => !lowerGrade && onApplySessionCorrection ? findSessionNumberCorrections(archive) : [], [archive, lowerGrade, onApplySessionCorrection]);
 
   const duplicateCards = React.useMemo(() => onApplySessionCorrection ? findDuplicateStudentCards(archive) : [], [archive, onApplySessionCorrection]);
   const sortedExams = [...state.exams].sort((a, b) => a.examOrder - b.examOrder);
 
   const handleExportBackup = () => {
-    const blob = new Blob([makeArchiveJson(archive, readBranchExams())], { type: 'application/json' });
+    const blob = new Blob([lowerGrade ? makeArchiveJson({exams:[], students:[], lowerGrades:{[lowerGrade]: archive as LowerGradeArchive}}, []) : makeArchiveJson(archive, readBranchExams())], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -91,7 +98,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       const parsed = readArchiveJson(text);
       setImportError(null);
       if (jsonMode.current === 'device' && onRestoreJsonLocal) onRestoreJsonLocal(parsed.state, parsed.branchExams);
-      else await onImportJson(parsed.state, parsed.branchExams);
+      else await onImportJson?.(parsed.state, parsed.branchExams);
     } catch {
       setImportError('JSON yedek dosyası okunamadı. Lütfen geçerli bir arşiv yedeği seçin.');
     } finally {
@@ -139,7 +146,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-slate-900">Yüklenen Deneme Arşivi</h1>
+          <h1 className="text-xl font-extrabold text-slate-900">{lowerGrade ? lowerGrade + ". Sınıf Deneme Arşivi" : "Yüklenen Deneme Arşivi"}</h1>
           <p className="text-xs text-slate-500">
             Yeni deneme PDF&apos;leri ekleyin, mevcut sınavları düzenleyin veya arşiv yedeğinizi dışa aktarın.
           </p>
@@ -148,7 +155,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
         <div className="deneme-actions grid w-full auto-rows-fr grid-cols-2 gap-2 md:grid-cols-3">
           <button
             type="button"
-            onClick={() => exportSchoolArchiveToExcel(state)}
+            onClick={() => exportSchoolArchiveToExcel(state, undefined, undefined, lowerGrade)}
             disabled={state.exams.length === 0}
             className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
           >
@@ -166,13 +173,13 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           <button
             type="button"
             onClick={handleExportBackup}
-            disabled={state.exams.length === 0 && readBranchExams().length === 0 && !Object.values(archive.lowerGrades ?? {}).some(grade => grade.exams.length > 0)}
+            disabled={lowerGrade ? state.exams.length === 0 && !(archive as LowerGradeArchive).branchExams?.length : state.exams.length === 0 && readBranchExams().length === 0 && !Object.values(archive.lowerGrades ?? {}).some(grade => grade.exams.length > 0 || grade.branchExams?.length)}
             className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             Yedek Dosyasını İndir
           </button>
-          <button
+          {onImportJson && <button
             type="button"
             onClick={() => { jsonMode.current = 'cloud'; jsonInputRef.current?.click(); }}
             disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
@@ -180,7 +187,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           >
             <Upload className="h-3.5 w-3.5" />
             JSON Yükle ve Buluta Kaydet
-          </button>
+          </button>}
           {onRestoreJsonLocal && <button type="button"
             onClick={() => { jsonMode.current = 'device'; jsonInputRef.current?.click(); }}
             disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
@@ -363,8 +370,8 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 <th className="px-4 py-3">Deneme Adı & Dosya</th>
                 <th className="px-3 py-3">Tarih</th>
                 <th className="px-3 py-3 text-right">Öğrenci</th>
-                <th className="px-3 py-3 text-right">Okul LGS Ort.</th>
-                <th className="px-3 py-3 text-right">Genel LGS Ort.</th>
+                <th className="px-3 py-3 text-right">Okul {pointMean}</th>
+                <th className="px-3 py-3 text-right">Genel {pointMean}</th>
                 <th className="px-3 py-3 text-right">Okul Net Ort.</th>
                 <th className="px-4 py-3 text-right">İşlem</th>
               </tr>
@@ -411,6 +418,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                       ) : (
                         <div>
                           <div className="font-semibold text-slate-900">{ex.name}</div>
+                          {onOpenExam && <button type="button" className="min-h-11 text-xs font-semibold text-blue-800 hover:underline" onClick={() => onOpenExam(ex.id)}>Sonuçları Aç</button>}
                           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                             <FileText className="h-3 w-3 shrink-0 text-slate-400" />
                             <span className="max-w-xs truncate">{ex.fileName}</span>

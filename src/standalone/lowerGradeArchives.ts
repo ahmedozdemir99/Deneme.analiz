@@ -1,4 +1,6 @@
-import type { ExamArchiveState, LowerGrade, LowerGradeArchives } from '../types/exam';
+import { readBranchBackup } from '../utils/branchBackupValidation';
+import { lowerGradeClass } from './lowerGradeImport';
+import type { ExamArchiveState, LowerGrade, LowerGradeArchive, LowerGradeArchives } from '../types/exam';
 import { validateLgsBackup } from '../utils/lgsBackupValidation';
 
 export const LOWER_GRADES = [5, 6, 7] as const;
@@ -15,7 +17,11 @@ export function validateLowerGrades(value: unknown): LowerGradeArchives {
     if (!object(state) || !Array.isArray(state.exams) || !Array.isArray(state.students)) throw invalid();
     const checked = validateLgsBackup({ exams: state.exams, students: state.students });
     if (checked.students.some(s => typeof s.sinif !== 'string' || !new RegExp('^' + grade + '(?![0-9])').test(s.sinif.trim()))) throw invalid();
-    result[grade] = checked;
+    if (state.branchExams !== undefined) {
+      const branchExams = readBranchBackup(state.branchExams);
+      if (branchExams.some(exam => exam.results.some(row => lowerGradeClass(row.classroom, grade) !== row.classroom))) throw invalid();
+      result[grade] = { ...checked, branchExams };
+    } else result[grade] = checked;
   }
   return result;
 }
@@ -24,16 +30,24 @@ export function readLowerGrades(): LowerGradeArchives {
   const raw = localStorage.getItem(localKey);
   return raw ? validateLowerGrades(JSON.parse(raw)) : {};
 }
-export function applyLocalGrades(state: ExamArchiveState): ExamArchiveState {
-  return { ...state, lowerGrades: { ...readLowerGrades(), ...state.lowerGrades } };
+export function mergeGradeScopes(current: LowerGradeArchives = {}, incoming: LowerGradeArchives = {}): LowerGradeArchives {
+  const merged = { ...current, ...incoming };
+  for (const grade of LOWER_GRADES) {
+    const old = current[grade], next = incoming[grade];
+    if (old?.branchExams && next && next.branchExams === undefined) merged[grade] = { ...next, branchExams: old.branchExams };
+  }
+  return merged;
 }
-export function scopedGrade(state: ExamArchiveState, grade: LowerGrade): ExamArchiveState {
+export function applyLocalGrades(state: ExamArchiveState): ExamArchiveState {
+  return { ...state, lowerGrades: mergeGradeScopes(readLowerGrades(), state.lowerGrades) };
+}
+export function scopedGrade(state: ExamArchiveState, grade: LowerGrade): LowerGradeArchive {
   return state.lowerGrades?.[grade] ?? empty;
 }
 export function writeScopedArchives(state: ExamArchiveState, writeLgs: (state: ExamArchiveState) => { ok: boolean; error?: string }) {
   const { lowerGrades, ...lgs } = state;
   const previous = localStorage.getItem(localKey);
-  const next = JSON.stringify({ ...readLowerGrades(), ...lowerGrades });
+  const next = JSON.stringify(mergeGradeScopes(readLowerGrades(), lowerGrades));
   if (next !== previous && (previous !== null || next !== '{}')) localStorage.setItem(localKey, next);
   const saved = writeLgs(lgs);
   if (!saved.ok && next !== previous) {
@@ -43,7 +57,7 @@ export function writeScopedArchives(state: ExamArchiveState, writeLgs: (state: E
   return saved;
 }
 
-export function replaceGradeLocally(archives: LowerGradeArchives, grade: LowerGrade, archive: ExamArchiveState) {
+export function replaceGradeLocally(archives: LowerGradeArchives, grade: LowerGrade, archive: LowerGradeArchive) {
   const data = validateLowerGrades({ ...archives, [grade]: archive });
   localStorage.setItem(localKey, JSON.stringify(data));
   return data;

@@ -1,3 +1,5 @@
+import { examPresentation } from '../utils/examPresentation';
+import type { LowerGrade } from '../types/exam';
 import React, { useId, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
@@ -34,7 +36,7 @@ import {
   GitCompareArrows,
   FileSpreadsheet,
 } from 'lucide-react';
-import { ExamArchiveState, SUBJECT_LIST } from '../types/exam';
+import { ExamArchiveState } from '../types/exam';
 import {
   buildClassComparison,
   formatTrDelta,
@@ -59,6 +61,7 @@ const PROGRESS_SUBJECT_COLORS = {
 } as const;
 
 interface OverviewViewProps {
+  lowerGrade?: LowerGrade;
   state: ExamArchiveState;
   onSelectStudent: (studentId: string) => void;
   onOpenUpload: () => void;
@@ -141,7 +144,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   state,
   onSelectStudent,
   onOpenUpload,
+  lowerGrade,
 }) => {
+  const { subjects: SUBJECT_LIST, point, pointShort, pointMean } = examPresentation(lowerGrade);
   const sortedExams = useMemo(
     () => [...state.exams].sort((a, b) => a.examOrder - b.examOrder),
     [state.exams]
@@ -153,7 +158,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   // Chart type & metric states
   const [classChartType, setClassChartType] = useState<ChartKind>('bar');
-  const [classChartMetric, setClassChartMetric] = useState<'avgLgs' | 'avgToplamNet'>('avgLgs');
+  const [classChartMetric, setClassChartMetric] = useState<'avgLgs' | 'avgToplamNet'>(lowerGrade ? 'avgToplamNet' : 'avgLgs');
   const [subjectChartType, setSubjectChartType] = useState<ChartKind>('bar');
   const [trendChartType, setTrendChartType] = useState<ChartKind>('area');
   const [trendMode, setTrendMode] = useState<'overall' | 'lgs' | 'subjects'>('overall');
@@ -209,11 +214,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       ders: s.shortLabel,
       dersAd: s.label,
       color: s.color,
-      sonrakiOrt: activeExam.schoolSubjectNets?.[s.key] ?? 0,
-      oncekiOrt: compareExam ? (compareExam.schoolSubjectNets?.[s.key] ?? 0) : null,
+      sonrakiOrt: activeExam.schoolSubjectNets?.[s.key] ?? (lowerGrade ? Number.NaN : 0),
+      oncekiOrt: compareExam ? (compareExam.schoolSubjectNets?.[s.key] ?? (lowerGrade ? Number.NaN : 0)) : null,
       genelOrt: activeExam.generalSubjectNets?.[s.key] ?? null,
     }));
-  }, [activeExam, compareExam]);
+  }, [activeExam, compareExam, lowerGrade, SUBJECT_LIST]);
 
   const examTrendData = useMemo(() => {
     return sortedExams.map((ex, idx) => ({
@@ -238,8 +243,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     ? SUBJECT_LIST.map((s) => ({ key: s.key, label: s.label, color: PROGRESS_SUBJECT_COLORS[s.key] }))
     : trendMode === 'lgs'
       ? ([
-          { key: 'okulLgs', label: 'Okul LGS Puanı', color: '#6D28D9' },
-          { key: 'genelLgs', label: 'Genel LGS Puanı', color: '#BE123C' },
+          { key: 'okulLgs', label: 'Okul ' + point, color: '#6D28D9' },
+          { key: 'genelLgs', label: 'Genel ' + point, color: '#BE123C' },
         ] as const).filter((s) => s.key === 'okulLgs' || examTrendData.some((exam) => exam[s.key] != null))
       : ([
           { key: 'okulNet', label: 'Okul Toplam Net', color: '#0369A1' },
@@ -260,9 +265,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       .filter((x): x is { student: typeof x.student; summary: NonNullable<typeof x.summary> } =>
         Boolean(x.summary)
       )
-      .sort((a, b) => b.summary.latest.lgsPuan - a.summary.latest.lgsPuan)
+      .sort((a, b) => lowerGrade ? b.summary.latest.toplam.net - a.summary.latest.toplam.net : b.summary.latest.lgsPuan - a.summary.latest.lgsPuan)
       .slice(0, 8);
-  }, [state.students]);
+  }, [state.students, lowerGrade]);
 
   const topRisers = useMemo(() => {
     if (!activeExam || !compareExam) return [];
@@ -272,13 +277,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         const prev = student.exams.find((e) => e.examId === compareExam.id);
         if (!cur || !prev) return null;
         const deltaNet = Math.round((cur.toplam.net - prev.toplam.net) * 100) / 100;
-        const deltaLgs = Math.round((cur.lgsPuan - prev.lgsPuan) * 100) / 100;
+        const deltaLgs = lowerGrade && (!cur.lgsPuan || !prev.lgsPuan) ? Number.NaN : Math.round((cur.lgsPuan - prev.lgsPuan) * 100) / 100;
         return { student, deltaNet, deltaLgs, curNet: cur.toplam.net };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
       .sort((a, b) => b.deltaNet - a.deltaNet)
       .slice(0, 8);
-  }, [state.students, activeExam, compareExam]);
+  }, [state.students, activeExam, compareExam, lowerGrade]);
 
   const toggleClassExpand = (sinif: string) => {
     setCollapsedClasses((prev) => ({ ...prev, [sinif]: !prev[sinif] }));
@@ -424,7 +429,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Okul LGS Ortalaması
+            Okul {pointShort} Ortalaması
           </span>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
@@ -569,7 +574,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                Şube Bazlı {classChartMetric === 'avgLgs' ? 'LGS Puanı' : 'Toplam Net'} Ortalamaları
+                Şube Bazlı {classChartMetric === 'avgLgs' ? point : 'Toplam Net'} Ortalamaları
               </h2>
               <p className="text-xs text-slate-500">Her şube ayrı renk ile gösterilir.</p>
             </div>
@@ -584,7 +589,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       : 'text-slate-600'
                   }`}
                 >
-                  LGS
+                  {pointShort}
                 </button>
                 <button
                   type="button"
@@ -615,7 +620,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
                   <Bar
                     dataKey={classChartMetric}
-                    name={classChartMetric === 'avgLgs' ? 'LGS Ort.' : 'Toplam Net Ort.'}
+                    name={classChartMetric === 'avgLgs' ? pointMean : 'Toplam Net Ort.'}
                     radius={[6, 6, 0, 0]}
                   >
                     {classRows.map((entry, idx) => (
@@ -641,7 +646,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   />
                   <Bar
                     dataKey={classChartMetric}
-                    name={classChartMetric === 'avgLgs' ? 'LGS Ort.' : 'Toplam Net Ort.'}
+                    name={classChartMetric === 'avgLgs' ? pointMean : 'Toplam Net Ort.'}
                     radius={[0, 6, 6, 0]}
                   >
                     {classRows.map((entry, idx) => (
@@ -663,7 +668,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <Line
                     type="monotone"
                     dataKey={classChartMetric}
-                    name={classChartMetric === 'avgLgs' ? 'LGS Ort.' : 'Toplam Net Ort.'}
+                    name={classChartMetric === 'avgLgs' ? pointMean : 'Toplam Net Ort.'}
                     stroke="#7C3AED"
                     strokeWidth={3}
                     dot={{ r: 5, fill: '#EC4899', strokeWidth: 2, stroke: '#fff' }}
@@ -689,7 +694,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <Area
                     type="monotone"
                     dataKey={classChartMetric}
-                    name={classChartMetric === 'avgLgs' ? 'LGS Ort.' : 'Toplam Net Ort.'}
+                    name={classChartMetric === 'avgLgs' ? pointMean : 'Toplam Net Ort.'}
                     stroke="#6366F1"
                     strokeWidth={2.5}
                     fill="url(#classAreaGrad)"
@@ -968,14 +973,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               Denemeler Arası Okul Gelişim Grafiği (Önceki → Sonraki)
             </h2>
             <p className="text-xs text-slate-500">
-              Arşivdeki tüm LGS denemeleri ({examTrendData.length}) sırasıyla gösteriliyor.
+              Arşivdeki tüm {lowerGrade ? "" : "LGS "}denemeler ({examTrendData.length}) sırasıyla gösteriliyor.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
               {([
                 ['overall', 'Toplam Net'],
-                ['lgs', 'LGS Puanı'],
+                ['lgs', point],
                 ['subjects', 'Ders Ders (6 Renk)'],
               ] as const).map(([mode, label]) => (
                 <button
@@ -1168,7 +1173,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   </th>
                 ))}
                 <th className="bg-blue-50/60 px-3 py-3 text-right text-blue-900">Toplam Net</th>
-                <th className="px-4 py-3 text-right">LGS Puanı</th>
+                <th className="px-4 py-3 text-right">{point}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 font-mono tabular-nums">

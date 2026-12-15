@@ -1,4 +1,5 @@
-import { SUBJECT_LIST, type SubjectKey } from '../types/exam';
+import { examPresentation } from './examPresentation';
+import { type LowerGrade, type SubjectKey } from '../types/exam';
 import type { BranchResult } from './branchAnalysis';
 import { normalizeTurkish } from './examLabels';
 
@@ -54,8 +55,8 @@ export function branchHistoryChange(history: ReturnType<typeof branchStudentHist
   return { first, last, difference, percent };
 }
 
-export function branchSubjectAverages(exams: BranchExam[], filter: SubjectKey | 'all', studentId: string) {
-  return SUBJECT_LIST.filter(({ key }) => filter === 'all' || filter === key).map(({ key, label }) => {
+export function branchSubjectAverages(exams: BranchExam[], filter: SubjectKey | 'all', studentId: string, lowerGrade?: LowerGrade) {
+  return examPresentation(lowerGrade).subjects.filter(({ key }) => filter === 'all' || filter === key).map(({ key, label }) => {
     let groupNet = 0, studentNet = 0, groupCount = 0, studentCount = 0, examCount = 0;
     for (const exam of exams) {
       if (exam.subject !== key) continue;

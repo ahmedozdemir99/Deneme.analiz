@@ -1,3 +1,4 @@
+import { mergeGradeScopes } from '../standalone/lowerGradeArchives';
 import { RecoveryCopyError, savePreMergeRecoveryCopy } from '../utils/cloudRecoveryCopy';
 import { cloudArchiveReceipt, revisionForLocalCopies, writeLocalBackupCopies } from '../utils/localBackupReceipt';
 import type { BranchExam } from '../utils/branchHistory';
@@ -347,12 +348,12 @@ export function useCloudBackup(
       if (userRef.current?.uid !== activeUser.uid) return false;
       if (cloud.exists) {
         const local = archiveRef.current;
-        if ((local.exams.length || local.students.length || readBranchExams().length) &&
+        if ((local.exams.length || local.students.length || readBranchExams().length || Object.values(local.lowerGrades ?? {}).some(s => s.exams.length || s.branchExams?.length)) &&
             !window.confirm('Cihazdaki arşiv, son ortak bulut yedeğiyle değiştirilecek. Yedekte olmayan ara sınıflar korunacak. Yerel değişiklikler varsa önce JSON yedeği alın. Devam edilsin mi?')) {
           setSyncStatus('idle');
           return false;
         }
-        const restored = { ...cloud.archive, lowerGrades: { ...local.lowerGrades, ...cloud.archive.lowerGrades } };
+        const restored = { ...cloud.archive, lowerGrades: mergeGradeScopes(local.lowerGrades, cloud.archive.lowerGrades) };
         const copies = writeLocalBackupCopies(
           () => { updateBranchExams(() => cloud.branches); },
           () => onReplaceArchive(restored),

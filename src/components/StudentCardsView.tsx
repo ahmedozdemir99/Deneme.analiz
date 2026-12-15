@@ -1,3 +1,5 @@
+import { examPresentation } from '../utils/examPresentation';
+import type { LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
@@ -10,7 +12,7 @@ import {
   FileUp,
   Layers,
 } from 'lucide-react';
-import { ExamMeta, SUBJECT_LIST, SUBJECT_MAP, StudentProfile } from '../types/exam';
+import { ExamMeta, StudentProfile } from '../types/exam';
 import {
   formatTrDelta,
   formatLgsScore,
@@ -21,6 +23,8 @@ import {
 } from '../utils/analytics';
 
 interface StudentCardsViewProps {
+  lowerGrade?: LowerGrade;
+  initialExamId?: string;
   exams: ExamMeta[];
   students: StudentProfile[];
   onSelectStudent: (studentId: string) => void;
@@ -34,13 +38,16 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
   students,
   onSelectStudent,
   onOpenUpload,
+  lowerGrade,
+  initialExamId,
 }) => {
+  const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP, point, pointShort } = examPresentation(lowerGrade);
   const sortedExams = useMemo(
     () => [...exams].sort((a, b) => a.examOrder - b.examOrder),
     [exams]
   );
 
-  const [selectedExamId, setSelectedExamId] = useState('ALL');
+  const [selectedExamId, setSelectedExamId] = useState(initialExamId || 'ALL');
   const prevExamCountRef = useRef<number>(sortedExams.length);
 
   // Keep the archive view selected while new exams are added.
@@ -66,7 +73,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
   const showAverages = selectedExamId === 'ALL';
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
-  const [sortBy, setSortBy] = useState<SortKey>('lgs_desc');
+  const [sortBy, setSortBy] = useState<SortKey>(lowerGrade ? 'net_desc' : 'lgs_desc');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   const activeExamMeta = useMemo(
@@ -119,15 +126,15 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
   }, [enriched]);
 
   const averageRanks = useMemo(() => {
-    const rows = [...enriched].sort((a, b) => b.summary.avgLgs - a.summary.avgLgs);
+    const rows = [...enriched].sort((a, b) => lowerGrade ? b.summary.avgNet - a.summary.avgNet : b.summary.avgLgs - a.summary.avgLgs);
     const ranks = new Map<string, number>();
     let rank = 0;
     rows.forEach(({ student, summary }, index) => {
-      if (index === 0 || summary.avgLgs !== rows[index - 1].summary.avgLgs) rank = index + 1;
+      if (index === 0 || (lowerGrade ? summary.avgNet !== rows[index - 1].summary.avgNet : summary.avgLgs !== rows[index - 1].summary.avgLgs)) rank = index + 1;
       ranks.set(student.id, rank);
     });
     return ranks;
-  }, [enriched]);
+  }, [enriched, lowerGrade]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr');
@@ -144,7 +151,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
     items.sort((a, b) => {
       switch (sortBy) {
         case 'lgs_desc':
-          return showAverages ? b.summary.avgLgs - a.summary.avgLgs : b.summary.latest.lgsPuan - a.summary.latest.lgsPuan;
+          return showAverages ? (b.summary.avgLgs || 0) - (a.summary.avgLgs || 0) : b.summary.latest.lgsPuan - a.summary.latest.lgsPuan;
         case 'net_desc':
           return showAverages ? b.summary.avgNet - a.summary.avgNet : b.summary.latest.toplam.net - a.summary.latest.toplam.net;
         case 'delta_desc':
@@ -201,7 +208,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
               {activeExamMeta ? (
                 <>
                   {activeExamMeta.examDate ? `${activeExamMeta.examDate} · ` : ''}
-                  {examStats.count} öğrenci · Ort. LGS{' '}
+                  {examStats.count} öğrenci · Ort. {pointShort}{' '}
                   <strong className="font-semibold text-slate-900">
                     {formatTrNumber(examStats.avgLgs, 2)}
                   </strong>{' '}
@@ -300,9 +307,9 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                 onChange={(e) => setSortBy(e.target.value as SortKey)}
                 className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
               >
-                <option value="lgs_desc">{showAverages ? 'Ortalama LGS Puanı' : 'LGS Puanı'} (Yüksek → Düşük)</option>
+                <option value="lgs_desc">{showAverages ? ('Ortalama ' + point) : point} (Yüksek → Düşük)</option>
                 <option value="net_desc">{showAverages ? 'Ortalama Toplam Net' : 'Toplam Net'} (Yüksek → Düşük)</option>
-                <option value="rank_asc">{showAverages ? 'Ortalama LGS Sırası' : 'Okul Sırası'} (1 → Son)</option>
+                <option value="rank_asc">{showAverages ? (lowerGrade ? 'Ortalama net sırası' : 'Ortalama LGS Sırası') : 'Okul Sırası'} (1 → Son)</option>
                 <option value="delta_desc">Önceki Denemeye Göre Gelişim (Δ Net)</option>
                 <option value="name_asc">İsim (A → Z)</option>
               </select>
@@ -409,7 +416,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                       </h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500 tabular-nums">
                         {student.sinif} · No: {student.numara} · {examCount} Deneme
-                        {showAverages ? ` · Ort. LGS #${averageRanks.get(student.id)}` : latest.dereceler.okul ? ` · Okul #${latest.dereceler.okul}` : ''}
+                        {showAverages ? ` · Ort. ${lowerGrade ? "Net" : "LGS"} #${averageRanks.get(student.id)}` : latest.dereceler.okul ? ` · Okul #${latest.dereceler.okul}` : ''}
                       </p>
                     </div>
                     <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-600" />
@@ -419,7 +426,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                   <div className="mt-4 grid grid-cols-2 gap-4 border-y border-slate-100 py-3">
                     <div>
                       <span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                        {showAverages ? 'Ortalama LGS Puanı' : 'LGS Puanı'}
+                        {showAverages ? ('Ortalama ' + point) : point}
                       </span>
                       <div className="mt-0.5 flex items-baseline gap-2">
                         <span className="font-mono text-xl font-bold text-slate-900 tabular-nums">
@@ -488,7 +495,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                   <div className="mt-3.5 grid grid-cols-3 gap-x-3 gap-y-2.5">
                     {SUBJECT_LIST.map((s) => {
                       const sc = latest.subjects[s.key];
-                      const fillPct = Math.max(0, Math.min(100, (sc.net / s.questionCount) * 100));
+                      const fillPct = Math.max(0, Math.min(100, (sc.net / (lowerGrade ? (sc.soru || 1) : s.questionCount)) * 100));
                       return (
                         <div key={s.key}>
                           <div className="flex items-center justify-between text-[11px]">
@@ -498,7 +505,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                                 sc.net < 0 ? 'text-red-700' : 'text-slate-900'
                               }`}
                             >
-                              {formatTrNumber(sc.net, 2)}
+                              {formatTrNumber(sc.reported === false ? undefined : sc.net, 2)}
                             </span>
                           </div>
                           <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -561,8 +568,8 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                 ))}
                 <th className="px-3 py-3 text-right">Top. D/Y/B</th>
                 <th className="px-3 py-3 text-right">{showAverages ? 'Ort. Top. Net' : 'Top. Net'}</th>
-                <th className="px-3 py-3 text-right">{showAverages ? 'Ort. LGS Puanı' : 'LGS Puanı'}</th>
-                <th className="px-3 py-3 text-right">{showAverages ? 'Ort. LGS Sırası' : 'Okul Sıra'}</th>
+                <th className="px-3 py-3 text-right">{showAverages ? ('Ort. ' + point) : point}</th>
+                <th className="px-3 py-3 text-right">{showAverages ? (lowerGrade ? 'Ort. Net Sırası' : 'Ort. LGS Sırası') : 'Okul Sıra'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -593,7 +600,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                             sc.net < 0 ? 'font-semibold text-red-700' : 'text-slate-700'
                           }`}
                         >
-                          {formatTrNumber(sc.net, 2)}
+                          {formatTrNumber(sc.reported === false ? undefined : sc.net, 2)}
                         </td>
                       );
                     })}

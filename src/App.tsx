@@ -15,7 +15,7 @@ import {
   Trophy,
   ShieldCheck,
 } from 'lucide-react';
-import { ExamArchiveState, LowerGrade, ParsedExamBundle, StudentExamRecord } from './types/exam';
+import { ExamArchiveState, LowerGrade, LowerGradeArchive, ParsedExamBundle, StudentExamRecord } from './types/exam';
 import { buildAnalysisState } from './utils/analytics';
 import { applyLocalGrades, LOWER_GRADES, replaceGradeLocally, scopedGrade, writeScopedArchives } from './standalone/lowerGradeArchives';
 import {
@@ -246,7 +246,7 @@ export default function App() {
     setActiveTab('students');
   };
 
-  const saveLowerGrade = (next: ExamArchiveState) => {
+  const saveLowerGrade = (next: LowerGradeArchive) => {
     if (grade === 8) return false;
     try {
       const previous = applyLocalGrades(archive);
@@ -477,7 +477,7 @@ export default function App() {
         <React.Suspense fallback={<ScreenLoading />}>
         {grade !== 8 ? (
           <>
-            <LowerGradesView key={grade} grade={grade} archive={scopedGrade(archive, grade)} onChange={saveLowerGrade} uploadOpen={upload.open} onCloseUpload={() => setIsUploadOpen(false)} />
+            <LowerGradesView key={grade} grade={grade} archive={scopedGrade(archive, grade)} cloud={cloud} onChange={saveLowerGrade} uploadOpen={upload.open} onOpenUpload={() => setIsUploadOpen(true)} onCloseUpload={() => setIsUploadOpen(false)} />
             <button type="button" className="no-print mt-4 min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800"
               onClick={() => { changeGrade(8); setActiveTab('archive'); }}>Tüm sınıfların yedekleri</button>
           </>

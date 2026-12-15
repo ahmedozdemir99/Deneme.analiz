@@ -238,7 +238,7 @@ export function matchSubjectLabel(raw: string, lowerGrade?: LowerGrade): Subject
     norm === 'INK' ||
     norm === 'INKILAP' ||
     norm === 'SOSYAL' ||
-    (lowerGrade !== undefined && /^SOSYAL BILGILER(?: |$)/.test(norm)) ||
+    (lowerGrade !== undefined && /^(?:SOSYAL BILGILER|SOZEL (?:A?SOS))(?: |$)/.test(norm)) ||
     norm.includes('INKILAP') ||
     norm.includes('SOZEL TAR') ||
     norm.includes('T C INK') ||
@@ -718,6 +718,10 @@ function parseTabularListPage(
       fen: createEmptySubjectScore('fen'),
     };
 
+    if (lowerGrade) {
+      for (const subject of SUBJECT_LIST) subjects[subject.key] = { ...subjects[subject.key], soru: 0, bos: 0,
+        reported: false, countsReported: false };
+    }
     let parsedAnyNumeric = false;
     for (const col of subjectCols) {
       const colToks = expanded.filter((t) => t.x >= col.minX - 2 && t.x < col.maxX + 2);
@@ -726,13 +730,15 @@ function parseTabularListPage(
 
       let dVal = 0;
       let yVal = 0;
+      let dReported = false;
+      let yReported = false;
       let bVal: number | null = null;
       let nVal: number | null = null;
 
       if (colToks.length === 1 && isDecimalStr(colToks[0].str)) {
         // Net-only table column
         nVal = parseTrNumber(colToks[0].str);
-        dVal = Math.max(0, Math.round(nVal ?? 0));
+        if (!lowerGrade) dVal = Math.max(0, Math.round(nVal ?? 0));
       } else {
         for (const ct of colToks) {
           const num = parseTrNumber(ct.str);
@@ -751,15 +757,15 @@ function parseTabularListPage(
             if (candidates.length > 0) {
               candidates.sort((a, b) => a.dist - b.dist);
               const winner = candidates[0].type;
-              if (winner === 'D') dVal = num;
-              else if (winner === 'Y') yVal = num;
+              if (winner === 'D') { dVal = num; dReported = true; }
+              else if (winner === 'Y') { yVal = num; yReported = true; }
               else if (winner === 'B') bVal = num;
               else if (winner === 'N' && nVal === null) nVal = num;
             } else {
               // Positional fallback inside column
               const idx = colToks.indexOf(ct);
-              if (idx === 0) dVal = num;
-              else if (idx === 1) yVal = num;
+              if (idx === 0) { dVal = num; dReported = true; }
+              else if (idx === 1) { yVal = num; yReported = true; }
               else if (idx === 2 && colToks.length >= 4) bVal = num;
               else nVal = num;
             }
@@ -767,9 +773,16 @@ function parseTabularListPage(
         }
       }
 
-      subjects[col.key] = createSubjectScore(col.key, dVal, yVal, nVal, null, {
-        bosOverride: bVal,
-      });
+      if (lowerGrade) {
+        if (!dReported && !yReported && bVal === null && nVal === null) continue;
+        const missing = ([['dogru', dReported], ['yanlis', yReported], ['bos', bVal !== null]] as const)
+          .filter(([, available]) => !available).map(([name]) => name);
+        const soru = missing.length ? 0 : dVal + yVal + (bVal ?? 0);
+        const net = nVal ?? round2(dVal - yVal / 3);
+        subjects[col.key] = { soru, dogru: dVal, yanlis: yVal, bos: bVal ?? 0, net,
+          basariYuzdesi: soru ? Math.round((net / soru) * 100) : 0,
+          ...(missing.length ? { countsReported: false, missingCounts: missing } : {}) };
+      } else subjects[col.key] = createSubjectScore(col.key, dVal, yVal, nVal, null, { bosOverride: bVal });
     }
 
     if (!parsedAnyNumeric) continue;
@@ -828,6 +841,20 @@ function parseTabularListPage(
       bos: topB,
       net: topNet,
     });
+
+    if (lowerGrade) {
+      const reports = Object.values(subjects).filter(score => score.reported !== false);
+      const missing = (['dogru', 'yanlis', 'bos'] as const).filter(field =>
+        (field === 'dogru' ? topD : field === 'yanlis' ? topY : topB) === undefined &&
+        reports.some(score => score.missingCounts?.includes(field)));
+      if (missing.length) {
+        toplam.countsReported = false;
+        toplam.missingCounts = missing;
+        toplam.soru = 0;
+        toplam.basariYuzdesi = 0;
+        if (missing.includes('bos')) toplam.bos = 0;
+      }
+    }
 
     // Dereceler (if present to the right of LGS)
     const dereceler: ExamRanks = {};
@@ -1061,7 +1088,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number, lowerGrad
     const nums = line.tokens.filter(t => t.x > label.x + label.width).flatMap(splitMergedNumericToken);
     const scores = nums.filter(t => lowerGrade || isDecimalStr(t.str))
       .map(t => parseTrNumber(t.str))
-      .filter((value): value is number => value !== null && value >= (lowerGrade ? 0 : 100) && value <= 500);
+      .filter((value): value is number => value !== null && value >= (lowerGrade ? 0 : 100) && (!!lowerGrade || value <= 500));
     return scores.length ? [{ nums, scores, explicit: normalizeTurkish(label.str) !== 'PUAN' }] : [];
   });
   const resultScoreRow = scoreRows.find(row => row.explicit) ?? scoreRows[0];
@@ -1488,7 +1515,11 @@ export async function parseExamPdf(
       for (const s of SUBJECT_LIST) {
         const cur = mergedSubjects[s.key];
         const fromList = listMatch?.subjects[s.key];
-        if (
+        // The result sheet may omit a course entirely (e.g. an exemption).
+        if (lowerGrade && sp.reportedSubjects && !sp.reportedSubjects.has(s.key)
+          && (!fromList || (!fromList.dogru && !fromList.yanlis && !fromList.net))) {
+          mergedSubjects[s.key] = { soru: 0, dogru: 0, yanlis: 0, bos: 0, net: 0, basariYuzdesi: 0, reported: false, countsReported: false };
+        } else if (
           cur.dogru === 0 &&
           cur.yanlis === 0 &&
           fromList &&

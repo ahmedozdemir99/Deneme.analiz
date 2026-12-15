@@ -1,6 +1,8 @@
+import { examPresentation, lowerGradeOf, reportedCount } from './examPresentation';
 import {
   AggregatedKazanimGap,
   ExamArchiveState,
+  LowerGrade,
   SUBJECT_LIST,
   SUBJECT_MAP,
   SubjectDiagnostic,
@@ -24,8 +26,15 @@ export function formatTrDelta(value: number | undefined, decimals = 2): string {
 }
 
 /** Missing or blank results do not prove a student was absent. */
-export function examParticipation(rec: StudentExamRecord | undefined | null): 'complete' | 'verbal' | 'numerical' | 'unconfirmed' | 'missing' {
+export function examParticipation(rec: StudentExamRecord | undefined | null, lowerGrade?: LowerGrade): 'complete' | 'verbal' | 'numerical' | 'unconfirmed' | 'missing' {
   if (!rec) return 'missing';
+  // Lower grades need not use the two-session LGS format.
+  if (lowerGrade) {
+    const total = rec.toplam;
+    return hasReportedLgsScore(rec.lgsPuan) || total.dogru > 0 || total.yanlis > 0 || total.net !== 0 ||
+      Object.values(rec.subjects).some(score => score.reported !== false && (score.dogru > 0 || score.yanlis > 0 || score.net !== 0))
+      ? 'complete' : 'unconfirmed';
+  }
   const hasAnswers = (keys: SubjectKey[]) => keys.some((key) => {
     const score = rec.subjects?.[key];
     return !!score && (score.dogru > 0 || score.yanlis > 0 ||
@@ -48,16 +57,16 @@ export function formatLgsScore(score: number | undefined, decimals = 2): string 
   return hasReportedLgsScore(score) ? formatTrNumber(score, decimals) : '—';
 }
 
-export function participationLabel(rec: StudentExamRecord | undefined): string {
-  const status = examParticipation(rec);
+export function participationLabel(rec: StudentExamRecord | undefined, lowerGrade?: LowerGrade): string {
+  const status = examParticipation(rec, lowerGrade);
   if (status === 'verbal') return 'Sözel sonucu var';
   if (status === 'numerical') return 'Sayısal sonucu var';
   if (status === 'unconfirmed') return 'Katılım doğrulanmadı';
-  return status === 'complete' ? 'İki oturum' : 'Sonuç kaydı yok';
+  return status === 'complete' ? (lowerGrade ? 'Sonuç var' : 'İki oturum') : 'Sonuç kaydı yok';
 }
 
 /** Build an analysis-only projection; never modify or delete archived records. */
-export function buildAnalysisState(state: ExamArchiveState): ExamArchiveState {
+export function buildAnalysisState(state: ExamArchiveState, lowerGrade?: LowerGrade): ExamArchiveState {
   const ids = new Set(state.exams.map(ex => ex.id));
   const students = state.students.map(student => ({
     ...student, exams: getAttendedExams(student, ids),
@@ -70,7 +79,7 @@ export function buildAnalysisState(state: ExamArchiveState): ExamArchiveState {
       ...ex, studentCount: records.length,
       schoolAvgLgs: mean(records.filter(r => hasReportedLgsScore(r.lgsPuan)), r => r.lgsPuan),
       schoolAvgToplamNet: mean(records, r => r.toplam.net),
-      schoolSubjectNets: Object.fromEntries(SUBJECT_LIST.map(s => [s.key, mean(records, r => r.subjects[s.key].net)])),
+      schoolSubjectNets: Object.fromEntries(SUBJECT_LIST.map(s => [s.key, mean(lowerGrade ? records.filter(r => r.subjects[s.key].reported !== false) : records, r => r.subjects[s.key].net)])),
       // External population averages cannot be verified against the attendance rule.
       generalAvgLgs: undefined, generalAvgToplamNet: undefined, generalSubjectNets: undefined,
     };
@@ -80,10 +89,11 @@ export function buildAnalysisState(state: ExamArchiveState): ExamArchiveState {
     exams: student.exams.map(record => {
       const school = students.flatMap(s => s.exams.filter(r => r.examId === record.examId));
       const group = students.filter(s => s.sinif === student.sinif).flatMap(s => s.exams.filter(r => r.examId === record.examId));
-      const rank = (rows: StudentExamRecord[]) => 1 + rows.filter(r => r.lgsPuan > record.lgsPuan).length;
+      const rank = (rows: StudentExamRecord[]) => 1 + rows.filter(r =>
+        lowerGrade ? r.toplam.net > record.toplam.net : r.lgsPuan > record.lgsPuan).length;
       const subjects = { ...record.subjects };
       for (const s of SUBJECT_LIST) {
-        subjects[s.key] = { ...subjects[s.key], sinifOrt: mean(group, r => r.subjects[s.key].net), kurumOrt: mean(school, r => r.subjects[s.key].net), genelOrt: undefined };
+        subjects[s.key] = { ...subjects[s.key], sinifOrt: mean(lowerGrade ? group.filter(r => r.subjects[s.key].reported !== false) : group, r => r.subjects[s.key].net), kurumOrt: mean(lowerGrade ? school.filter(r => r.subjects[s.key].reported !== false) : school, r => r.subjects[s.key].net), genelOrt: undefined };
       }
       return { ...record, subjects, okulOrtPuan: mean(school.filter(r => hasReportedLgsScore(r.lgsPuan)), r => r.lgsPuan), genelOrtPuan: undefined,
         toplam: { ...record.toplam, sinifOrt: mean(group, r => r.toplam.net), kurumOrt: mean(school, r => r.toplam.net), genelOrt: undefined },
@@ -105,8 +115,9 @@ export function getAttendedExams(
 ): StudentExamRecord[] {
   if (!student.exams || student.exams.length === 0) return [];
   const byExamId = new Map<string, StudentExamRecord>();
+  const lowerGrade = lowerGradeOf(student);
   for (const ex of student.exams) {
-    if (!isAttendedExamRecord(ex)) continue;
+    if (examParticipation(ex, lowerGrade) !== "complete") continue;
     if (validExamIds && !validExamIds.has(ex.examId)) continue;
     if (!byExamId.has(ex.examId)) {
       byExamId.set(ex.examId, ex);
@@ -159,6 +170,7 @@ export function getStudentSummaryForExam(
   const subjectNetDeltas: Partial<Record<SubjectKey, number>> = {};
   if (previous) {
     for (const s of SUBJECT_LIST) {
+      if (latest.subjects[s.key].reported === false || previous.subjects[s.key].reported === false) continue;
       subjectNetDeltas[s.key] =
         Math.round((latest.subjects[s.key].net - previous.subjects[s.key].net) * 100) / 100;
     }
@@ -170,6 +182,7 @@ export function getStudentSummaryForExam(
   let strongestPct = -Infinity;
 
   for (const s of SUBJECT_LIST) {
+    if (latest.subjects[s.key].reported === false || latest.subjects[s.key].countsReported === false) continue;
     const pct = latest.subjects[s.key].basariYuzdesi;
     if (pct < weakestPct) {
       weakestPct = pct;
@@ -223,8 +236,11 @@ export function buildStudentSubjectDiagnostics(student: StudentProfile): Subject
 
   const diagnostics: SubjectDiagnostic[] = [];
 
-  for (const meta of SUBJECT_LIST) {
+  const lowerGrade = lowerGradeOf(student);
+  const presentation = examPresentation(lowerGrade);
+  for (const meta of presentation.subjects) {
     const score = latest.subjects[meta.key];
+    if (score.reported === false || score.countsReported === false || (lowerGrade && score.soru <= 0)) continue;
     const delta = subjectNetDeltas[meta.key];
     const wrongRatio = score.soru > 0 ? score.yanlis / score.soru : 0;
     const blankRatio = score.soru > 0 ? score.bos / score.soru : 0;
@@ -320,7 +336,7 @@ export function buildStudentSubjectDiagnostics(student: StudentProfile): Subject
     if (severityOrder[a.severity] !== severityOrder[b.severity]) {
       return severityOrder[a.severity] - severityOrder[b.severity];
     }
-    const weightDiff = SUBJECT_MAP[b.subject].weight - SUBJECT_MAP[a.subject].weight;
+    const weightDiff = lowerGrade ? 0 : SUBJECT_MAP[b.subject].weight - SUBJECT_MAP[a.subject].weight;
     if (a.severity === 'critical' && weightDiff !== 0) return weightDiff;
     return a.basariYuzdesi - b.basariYuzdesi;
   });
@@ -437,8 +453,10 @@ export function buildClassComparison(
   const rows: ClassSummaryRow[] = [];
   for (const [sinif, entries] of byClass.entries()) {
     const count = entries.length;
-    const avgLgs =
-      Math.round((entries.reduce((s, e) => s + e.target.lgsPuan, 0) / count) * 100) / 100;
+    const lowerGrade = lowerGradeOf({ sinif });
+    const scored = lowerGrade ? entries.filter(e => hasReportedLgsScore(e.target.lgsPuan)) : entries;
+    const avgLgs = scored.length
+      ? Math.round((scored.reduce((s, e) => s + e.target.lgsPuan, 0) / scored.length) * 100) / 100 : Number.NaN;
     const avgToplamNet =
       Math.round((entries.reduce((s, e) => s + e.target.toplam.net, 0) / count) * 100) / 100;
 
@@ -448,16 +466,16 @@ export function buildClassComparison(
     const comparedEntries = entries.filter((e) => e.compare !== undefined);
 
     for (const s of SUBJECT_LIST) {
-      subjectNets[s.key] =
-        Math.round((entries.reduce((acc, e) => acc + e.target.subjects[s.key].net, 0) / count) * 100) /
-        100;
-
-      if (comparedEntries.length > 0) {
+      const reports = lowerGrade ? entries.filter(e => e.target.subjects[s.key].reported !== false) : entries;
+      subjectNets[s.key] = reports.length
+        ? Math.round((reports.reduce((acc, e) => acc + e.target.subjects[s.key].net, 0) / reports.length) * 100) / 100 : Number.NaN;
+      const pairs = lowerGrade ? comparedEntries.filter(e => e.target.subjects[s.key].reported !== false && e.compare!.subjects[s.key].reported !== false) : comparedEntries;
+      if (pairs.length > 0) {
         const avgDiff =
-          comparedEntries.reduce(
+          pairs.reduce(
             (acc, e) => acc + (e.target.subjects[s.key].net - e.compare!.subjects[s.key].net),
             0
-          ) / comparedEntries.length;
+          ) / pairs.length;
         subjectNetDeltas[s.key] = Math.round(avgDiff * 100) / 100;
       }
     }
@@ -474,15 +492,9 @@ export function buildClassComparison(
             comparedEntries.length) *
             100
         ) / 100;
-      avgLgsDelta =
-        Math.round(
-          (comparedEntries.reduce(
-            (acc, e) => acc + (e.target.lgsPuan - e.compare!.lgsPuan),
-            0
-          ) /
-            comparedEntries.length) *
-            100
-        ) / 100;
+      const scorePairs = lowerGrade ? comparedEntries.filter(e => hasReportedLgsScore(e.target.lgsPuan) && hasReportedLgsScore(e.compare!.lgsPuan)) : comparedEntries;
+      if (scorePairs.length) avgLgsDelta = Math.round(scorePairs.reduce(
+        (sum, e) => sum + e.target.lgsPuan - e.compare!.lgsPuan, 0) / scorePairs.length * 100) / 100;
     }
 
     const students: ClassStudentRow[] = entries
@@ -490,8 +502,8 @@ export function buildClassComparison(
         const sNets = {} as Record<SubjectKey, number>;
         const sDeltas: Partial<Record<SubjectKey, number>> = {};
         for (const s of SUBJECT_LIST) {
-          sNets[s.key] = target.subjects[s.key].net;
-          if (compare) {
+          sNets[s.key] = target.subjects[s.key].reported === false ? Number.NaN : target.subjects[s.key].net;
+          if (compare && target.subjects[s.key].reported !== false && compare.subjects[s.key].reported !== false) {
             sDeltas[s.key] =
               Math.round((target.subjects[s.key].net - compare.subjects[s.key].net) * 100) / 100;
           }
@@ -504,7 +516,7 @@ export function buildClassComparison(
           lgsPuan: target.lgsPuan,
           toplamNet: target.toplam.net,
           subjectNets: sNets,
-          lgsDelta: compare
+          lgsDelta: compare && (!lowerGrade || (hasReportedLgsScore(compare.lgsPuan) && hasReportedLgsScore(target.lgsPuan)))
             ? Math.round((target.lgsPuan - compare.lgsPuan) * 100) / 100
             : undefined,
           toplamNetDelta: compare
@@ -513,7 +525,7 @@ export function buildClassComparison(
           subjectNetDeltas: sDeltas,
         };
       })
-      .sort((a, b) => b.lgsPuan - a.lgsPuan);
+      .sort((a, b) => lowerGrade ? b.toplamNet - a.toplamNet : b.lgsPuan - a.lgsPuan);
 
     rows.push({
       sinif,
@@ -585,12 +597,13 @@ export function buildSchoolKazanimWeaknesses(
     .sort((a, b) => a.avgSuccessPct - b.avgSuccessPct);
 }
 
-export function exportStudentArchiveCsv(student: StudentProfile): string {
+export function exportStudentArchiveCsv(student: StudentProfile, grade = lowerGradeOf(student)): string {
+  const { subjects: SUBJECT_LIST, point } = examPresentation(grade);
   const sorted = getSortedExams(student);
   const headers = [
     'Deneme Adı',
     'Tarih',
-    'LGS Puanı',
+    point,
     'Okul Sıra',
     'Genel Sıra',
     ...SUBJECT_LIST.flatMap((s) => [
@@ -613,11 +626,11 @@ export function exportStudentArchiveCsv(student: StudentProfile): string {
     ex.dereceler.genel ?? '',
     ...SUBJECT_LIST.flatMap((s) => {
       const sc = ex.subjects[s.key];
-      return [sc.dogru, sc.yanlis, sc.bos, formatTrNumber(sc.net, 2)];
+      return [reportedCount(sc, 'dogru') ?? '', reportedCount(sc, 'yanlis') ?? '', reportedCount(sc, 'bos') ?? '', formatTrNumber(sc.net, 2)];
     }),
-    ex.toplam.dogru,
-    ex.toplam.yanlis,
-    ex.toplam.bos,
+    reportedCount(ex.toplam, 'dogru') ?? '',
+    reportedCount(ex.toplam, 'yanlis') ?? '',
+    reportedCount(ex.toplam, 'bos') ?? '',
     formatTrNumber(ex.toplam.net, 2),
   ]);
 

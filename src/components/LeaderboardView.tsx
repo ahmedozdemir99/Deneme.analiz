@@ -1,3 +1,5 @@
+import { examPresentation } from '../utils/examPresentation';
+import type { LowerGrade } from '../types/exam';
 import React, { useMemo, useState } from 'react';
 import {
   Trophy,
@@ -29,8 +31,6 @@ import {
 import {
   ExamArchiveState,
   ExamMeta,
-  SUBJECT_LIST,
-  SUBJECT_MAP,
   SubjectKey,
   StudentExamRecord,
   StudentProfile,
@@ -40,6 +40,7 @@ import { exportLeaderboardToExcel } from '../utils/excelHandler';
 import { VIVID_PALETTE } from './ChartTypeSelector';
 
 interface LeaderboardViewProps {
+  lowerGrade?: LowerGrade;
   state: ExamArchiveState;
   archive?: ExamArchiveState;
   onSelectStudent: (studentId: string) => void;
@@ -97,12 +98,14 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   archive = state,
   onSelectStudent,
   onOpenUpload,
+  lowerGrade,
 }) => {
+  const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP, point, pointShort } = examPresentation(lowerGrade);
   const rawResults = useMemo(() => new Map(archive.students.map(student => [student.id, new Map(student.exams.map(record => [record.examId, record]))])), [archive.students]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [selectedSubject, setSelectedSubject] = useState<SubjectKey | 'ALL'>('ALL');
-  const [generalMetric, setGeneralMetric] = useState<GeneralRankMetric>('avg_lgs');
+  const [generalMetric, setGeneralMetric] = useState<GeneralRankMetric>(lowerGrade ? 'avg_net' : 'avg_lgs');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [viewMode, setViewMode] = useState<MatrixViewMode>('summary');
   const [showChart, setShowChart] = useState(false);
@@ -119,8 +122,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
     if (selectedSubject !== 'ALL') {
       return `${SUBJECT_MAP[selectedSubject].label} Ortalama Neti`;
     }
-    return GENERAL_METRICS.find((m) => m.id === generalMetric)?.label ?? 'Ortalama LGS Puanı';
-  }, [selectedSubject, generalMetric]);
+    return (GENERAL_METRICS.find((m) => m.id === generalMetric)?.label ?? 'Ortalama LGS Puanı').replace('LGS Puanı', point);
+  }, [selectedSubject, generalMetric, SUBJECT_MAP, point]);
 
   const getPrimarySortValue = (row: Omit<LeaderboardStudentRow, 'schoolRank'>): number => {
     if (selectedSubject !== 'ALL') {
@@ -172,9 +175,10 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       const prevExam = attendedCount >= 2 ? attendedExams[attendedCount - 2] : undefined;
 
       for (const s of SUBJECT_LIST) {
-        avgSubjectNets[s.key] =
-          attendedExams.reduce((sum, exam) => sum + exam.subjects[s.key].net, 0) / attendedCount;
-        if (prevExam) {
+        const reported = lowerGrade ? attendedExams.filter(exam => exam.subjects[s.key].reported !== false) : attendedExams;
+        avgSubjectNets[s.key] = reported.length
+          ? reported.reduce((sum, exam) => sum + exam.subjects[s.key].net, 0) / reported.length : Number.NaN;
+        if (prevExam && latestExam.subjects[s.key].reported !== false && prevExam.subjects[s.key].reported !== false) {
           subjectDeltaPrev[s.key] = round2(
             latestExam.subjects[s.key].net - prevExam.subjects[s.key].net
           );
@@ -257,9 +261,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
     const avgSubjectNets = {} as Record<SubjectKey, number>;
     for (const s of SUBJECT_LIST) {
-      avgSubjectNets[s.key] = round2(
-        filteredRows.reduce((acc, r) => acc + r.avgSubjectNets[s.key], 0) / count
-      );
+      const reported = lowerGrade ? filteredRows.filter(row => Number.isFinite(row.avgSubjectNets[s.key])) : filteredRows;
+      avgSubjectNets[s.key] = reported.length ? round2(reported.reduce((acc, row) => acc + row.avgSubjectNets[s.key], 0) / reported.length) : Number.NaN;
     }
 
     const perExam = new Map<
@@ -280,10 +283,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       if (participants.length > 0) {
         const subjectNets = {} as Record<SubjectKey, number>;
         for (const s of SUBJECT_LIST) {
-          subjectNets[s.key] = round2(
-            participants.reduce((acc, rec) => acc + rec.subjects[s.key].net, 0) /
-              participants.length
-          );
+          const reported = lowerGrade ? participants.filter(record => record.subjects[s.key].reported !== false) : participants;
+          subjectNets[s.key] = reported.length ? round2(reported.reduce((acc, rec) => acc + rec.subjects[s.key].net, 0) / reported.length) : Number.NaN;
         }
         perExam.set(ex.id, {
           count: participants.length,
@@ -398,7 +399,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
           <button
             type="button"
-            onClick={() => exportLeaderboardToExcel(sortedExams, filteredRows)}
+            onClick={() => exportLeaderboardToExcel(sortedExams, filteredRows, lowerGrade)}
             className="deneme-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1.5 text-center text-xs sm:px-3 font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
@@ -438,7 +439,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     <strong className="text-slate-900">
                       {formatTrNumber(topStudent.avgLgs, 2)}
                     </strong>{' '}
-                    LGS ·{' '}
+                    {pointShort} ·{' '}
                     <strong className="text-blue-700">
                       {formatTrNumber(topStudent.avgToplamNet, 2)}
                     </strong>{' '}
@@ -780,9 +781,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       ? 'bg-blue-100 text-blue-900'
                       : 'bg-blue-50/60 text-blue-900'
                   }`}
-                  title="Ortalama LGS puanına göre sırala"
+                  title={'Ortalama ' + point + ' ile sırala'}
                 >
-                  Ort. LGS
+                  Ort. {pointShort}
                 </th>
                 <th
                   onClick={() => handleHeaderSortGeneral('avg_net')}
@@ -1029,7 +1030,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                 className="text-[10px] font-medium text-slate-400"
                                 title="Tam sınav ortalamasına dahil edilmedi"
                               >
-                                {participationLabel(rawResults.get(row.student.id)?.get(ex.id))}
+                                {participationLabel(rawResults.get(row.student.id)?.get(ex.id), lowerGrade)}
                               </span>
                             )}
                           </td>
@@ -1076,7 +1077,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                     </th>
                                   ))}
                                   <th className="px-2.5 py-2 text-right">Toplam Net</th>
-                                  <th className="px-3 py-2 text-right">LGS Puanı</th>
+                                  <th className="px-3 py-2 text-right">{point}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
@@ -1088,7 +1089,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                         {eIdx + 1}. Deneme — {ex.name}
                                         {!rec && (
                                           <span className="ml-2 text-[10px] font-medium text-amber-700">
-                                            ({participationLabel(rawResults.get(row.student.id)?.get(ex.id))} · ortalamaya dahil değil)
+                                            ({participationLabel(rawResults.get(row.student.id)?.get(ex.id), lowerGrade)} · ortalamaya dahil değil)
                                           </span>
                                         )}
                                       </td>
@@ -1106,7 +1107,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                               : 'text-slate-700'
                                           }`}
                                         >
-                                          {rec ? formatTrNumber(rec.subjects[s.key].net, 2) : '—'}
+                                          {rec ? formatTrNumber(rec.subjects[s.key].reported === false ? undefined : rec.subjects[s.key].net, 2) : '—'}
                                         </td>
                                       ))}
                                       <td className="px-2.5 py-2 text-right font-mono font-bold text-blue-700 tabular-nums">
@@ -1278,7 +1279,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   onClick={() => handleHeaderSortGeneral('avg_lgs')}
                   className="cursor-pointer border-r border-slate-300 bg-blue-50/80 px-2.5 py-2 text-right font-bold text-slate-900 hover:bg-blue-100"
                 >
-                  LGS
+                  {pointShort}
                 </th>
 
                 {sortedExams.map((ex) => (
@@ -1297,7 +1298,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       Net
                     </th>
                     <th className="border-r border-slate-300 bg-slate-100/70 px-2.5 py-2 text-right font-bold text-slate-900">
-                      LGS
+                      {pointShort}
                     </th>
                   </React.Fragment>
                 ))}

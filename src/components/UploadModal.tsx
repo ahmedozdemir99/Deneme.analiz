@@ -65,6 +65,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [targetExamId, setTargetExamId] = useState('');
   const [customExamName, setCustomExamName] = useState('');
+  const [wrongPenalty, setWrongPenalty] = useState<0 | 2 | 3 | 4>(3);
   const [examDate, setExamDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [isDragging, setIsDragging] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
@@ -127,6 +128,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             examDate,
             examOrder: nextExamOrder + i,
             lowerGrade,
+            wrongPenalty,
           });
           bundles.push(bundle);
           setProgressPct(Math.round(((i + 1) / selectedFiles.length) * 100));
@@ -374,6 +376,19 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 />
               </div>
             </div>
+          )}
+
+          {lowerGrade && selectedFiles.some(isExcelFile) && (
+            <label className="block text-sm font-medium text-slate-700">
+              Excel / CSV için net kuralı (net sütunu yoksa)
+              <select className="mt-1 w-full rounded-lg border p-2" value={wrongPenalty} disabled={isParsing}
+                onChange={e => setWrongPenalty(Number(e.target.value) as 0 | 2 | 3 | 4)}>
+                <option value={3}>3 yanlış 1 doğruyu götürür</option>
+                <option value={4}>4 yanlış 1 doğruyu götürür</option>
+                <option value={2}>2 yanlış 1 doğruyu götürür</option>
+                <option value={0}>Yanlışlar doğruları götürmez</option>
+              </select>
+            </label>
           )}
 
           {/* Error */}

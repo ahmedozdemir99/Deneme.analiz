@@ -1,3 +1,4 @@
+import { computeDenemeNet, examPresentation, lowerGradeOf, reportedCount } from './examPresentation';
 import * as XLSX from 'xlsx';
 import { lowerGradeClass, requireLowerGradeBundle, type LowerGrade } from '../standalone/lowerGradeImport';
 import {
@@ -54,15 +55,19 @@ function makeSubjectScore(
   y: number | null,
   b: number | null,
   n: number | null,
-  lowerGrade?: LowerGrade
+  lowerGrade?: LowerGrade,
+  wrongPenalty = 3,
 ): SubjectScore {
   if (lowerGrade) {
     const dogru = Math.max(0, Math.round(d ?? 0));
     const yanlis = Math.max(0, Math.round(y ?? 0));
     const bos = Math.max(0, Math.round(b ?? 0));
     const soru = dogru + yanlis + bos;
-    const net = round2(n ?? (dogru - yanlis / 3));
-    return { soru, dogru, yanlis, bos, net, basariYuzdesi: soru ? Math.round((net / soru) * 100) : 0 };
+    const net = n !== null ? round2(n) : computeDenemeNet(dogru, yanlis, wrongPenalty);
+    const missing = ([['dogru', d], ['yanlis', y], ['bos', b]] as const).filter(([, count]) => count === null).map(([field]) => field);
+    return { soru, dogru, yanlis, bos, net, basariYuzdesi: soru ? Math.round((net / soru) * 100) : 0,
+      ...(missing.length ? { countsReported: false as const, missingCounts: missing } : {}),
+      ...(d === null && y === null && b === null && n === null ? { reported: false as const } : {}) };
   }
   const soru = SUBJECT_MAP[key].questionCount;
   // Handle Net-only Excel sheets gracefully
@@ -298,6 +303,7 @@ export async function parseExamExcel(
     examDate?: string;
     examOrder?: number;
     lowerGrade?: LowerGrade;
+    wrongPenalty?: 0 | 2 | 3 | 4;
   }
 ): Promise<ParsedExamBundle> {
   const lowerGrade = options?.lowerGrade;
@@ -451,7 +457,7 @@ export async function parseExamExcel(
       if (d !== null || y !== null || b !== null || n !== null) {
         hasAnyNumeric = true;
       }
-      subjects[s.key] = makeSubjectScore(s.key, d, y, b, n, lowerGrade);
+      subjects[s.key] = makeSubjectScore(s.key, d, y, b, n, lowerGrade, options?.wrongPenalty);
     }
 
     if (!hasAnyNumeric && (!lowerGrade || ![...Object.values(mapping.toplamCols), mapping.lgsIdx].some(index => index >= 0 && parseCellNumber(row[index]) !== null))) continue;
@@ -470,10 +476,9 @@ export async function parseExamExcel(
       mapping.toplamCols.B !== undefined
         ? parseCellNumber(row[mapping.toplamCols.B]) ?? (lowerGrade ? lowerBlanks : Math.max(0, TOTAL_LGS_QUESTIONS - tD - tY))
         : lowerGrade ? lowerBlanks : Math.max(0, TOTAL_LGS_QUESTIONS - tD - tY);
-    const tN =
-      mapping.toplamCols.N !== undefined
-        ? parseCellNumber(row[mapping.toplamCols.N]) ?? sumNet
-        : sumNet;
+    const aggregateNet = lowerGrade && !hasAnyNumeric ? computeDenemeNet(tD, tY, options?.wrongPenalty) : sumNet;
+    const tN = mapping.toplamCols.N !== undefined
+      ? parseCellNumber(row[mapping.toplamCols.N]) ?? aggregateNet : aggregateNet;
 
     const totalQuestions = lowerGrade ? Math.max(0, tD + tY + tB) : TOTAL_LGS_QUESTIONS;
     const toplam: SubjectScore = {
@@ -483,6 +488,16 @@ export async function parseExamExcel(
       bos: Math.max(0, Math.round(tB)),
       net: round2(tN),
       basariYuzdesi: totalQuestions ? Math.round((tN / totalQuestions) * 100) : 0,
+      ...(() => {
+        if (!lowerGrade) return {};
+        const fields = [['D', 'dogru'], ['Y', 'yanlis'], ['B', 'bos']] as const;
+        const missing = fields.filter(([metric, field]) => {
+          const index = mapping.toplamCols[metric];
+          return (index === undefined || parseCellNumber(row[index]) === null) &&
+            (!hasAnyNumeric || SUBJECT_LIST.some(subject => subjects[subject.key].reported !== false && reportedCount(subjects[subject.key], field) === undefined));
+        }).map(([, field]) => field);
+        return missing.length ? { countsReported: false as const, missingCounts: missing } : {};
+      })(),
     };
 
     let lgsPuan = mapping.lgsIdx !== -1 ? parseCellNumber(row[mapping.lgsIdx]) ?? 0 : 0;
@@ -667,12 +682,13 @@ export function downloadGradeExcelTemplate(lowerGrade?: LowerGrade): void {
 /**
  * Exports a single student's full exam archive + kazanım analysis to a multi-sheet .xlsx workbook.
  */
-export function exportStudentToExcel(student: StudentProfile): void {
+export function exportStudentToExcel(student: StudentProfile, grade = lowerGradeOf(student)): void {
+  const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP, point } = examPresentation(grade);
   const sorted = getSortedExams(student);
   const archiveHeaders = [
     'Deneme Adı',
     'Tarih',
-    'LGS Puanı',
+    point,
     'Okul Sıra',
     'Genel Sıra',
     ...SUBJECT_LIST.flatMap((s) => [
@@ -690,16 +706,17 @@ export function exportStudentToExcel(student: StudentProfile): void {
   const archiveRows = sorted.map((ex) => [
     ex.examName,
     ex.examDate,
-    ex.lgsPuan,
+    grade && !ex.lgsPuan ? '' : ex.lgsPuan,
     ex.dereceler.okul ?? '',
     ex.dereceler.genel ?? '',
     ...SUBJECT_LIST.flatMap((s) => {
       const sc = ex.subjects[s.key];
-      return [sc.dogru, sc.yanlis, sc.bos, sc.net];
+      return [reportedCount(sc, 'dogru') ?? '', reportedCount(sc, 'yanlis') ?? '',
+        reportedCount(sc, 'bos') ?? '', sc.reported === false ? '' : sc.net];
     }),
-    ex.toplam.dogru,
-    ex.toplam.yanlis,
-    ex.toplam.bos,
+    reportedCount(ex.toplam, 'dogru') ?? '',
+    reportedCount(ex.toplam, 'yanlis') ?? '',
+    reportedCount(ex.toplam, 'bos') ?? '',
     ex.toplam.net,
   ]);
 
@@ -740,8 +757,10 @@ export function exportStudentToExcel(student: StudentProfile): void {
 export function exportSchoolArchiveToExcel(
   state: ExamArchiveState,
   activeExamId?: string,
-  compareExamId?: string
+  compareExamId?: string,
+  grade: LowerGrade | undefined = state.students[0] ? lowerGradeOf(state.students[0]) : undefined
 ): void {
+  const { subjects: SUBJECT_LIST, point } = examPresentation(grade);
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Şube Ortalamaları & Öğrenci Netleri
@@ -751,7 +770,7 @@ export function exportSchoolArchiveToExcel(
     'Öğr. Sayısı / No',
     ...SUBJECT_LIST.map((s) => `${s.label} Net`),
     'Toplam Net',
-    'LGS Puanı',
+    point,
   ];
   const classSheetRows: unknown[][] = [classHeaders];
   for (const cls of classRows) {
@@ -792,7 +811,7 @@ export function exportSchoolArchiveToExcel(
     'Toplam Y',
     'Toplam B',
     'Toplam Net',
-    'LGS Puanı',
+    point,
   ];
   const fullRows: unknown[][] = [fullHeaders];
   for (const st of state.students) {
@@ -805,20 +824,21 @@ export function exportSchoolArchiveToExcel(
         ex.examDate,
         ...SUBJECT_LIST.flatMap((s) => {
           const sc = ex.subjects[s.key];
-          return [sc.dogru, sc.yanlis, sc.bos, sc.net];
+          return [reportedCount(sc, 'dogru') ?? '', reportedCount(sc, 'yanlis') ?? '',
+        reportedCount(sc, 'bos') ?? '', sc.reported === false ? '' : sc.net];
         }),
-        ex.toplam.dogru,
-        ex.toplam.yanlis,
-        ex.toplam.bos,
+        reportedCount(ex.toplam, 'dogru') ?? '',
+        reportedCount(ex.toplam, 'yanlis') ?? '',
+        reportedCount(ex.toplam, 'bos') ?? '',
         ex.toplam.net,
-        ex.lgsPuan,
+        grade && !ex.lgsPuan ? '' : ex.lgsPuan,
       ]);
     }
   }
   const wsFull = XLSX.utils.aoa_to_sheet(fullRows);
   XLSX.utils.book_append_sheet(wb, wsFull, 'Tüm Deneme Arşivi');
 
-  XLSX.writeFile(wb, `LGS_Okul_Deneme_Arsivi_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  XLSX.writeFile(wb, `${grade ? grade + '_Sinif' : 'LGS'}_Okul_Deneme_Arsivi_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 export interface LeaderboardExportRow {
@@ -836,8 +856,10 @@ export interface LeaderboardExportRow {
  */
 export function exportLeaderboardToExcel(
   sortedExams: ExamMeta[],
-  rows: LeaderboardExportRow[]
+  rows: LeaderboardExportRow[],
+  grade: LowerGrade | undefined = rows[0] ? lowerGradeOf(rows[0].student) : undefined
 ): void {
+  const { subjects: SUBJECT_LIST, point, pointShort } = examPresentation(grade);
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Genel Sıralama ve Ortalamalar (Ortalamalar her öğrencinin yalnızca girdiği deneme sayısına bölünür)
@@ -848,12 +870,12 @@ export function exportLeaderboardToExcel(
     'Öğrenci No',
     'Girdiği Deneme',
     'Ortalama Böleni',
-    'Ortalama LGS',
+    'Ortalama ' + point,
     'Ortalama Toplam Net',
     ...SUBJECT_LIST.map((s) => `Ort. ${s.label} Net`),
     ...sortedExams.flatMap((ex, idx) => [
       `${idx + 1}. Deneme Net (${ex.name})`,
-      `${idx + 1}. Deneme LGS`,
+      `${idx + 1}. Deneme ${pointShort}`,
     ]),
   ];
 

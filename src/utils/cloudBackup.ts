@@ -1,5 +1,5 @@
 import { decodeBackupHistory, encodeBackupHistory } from '../standalone/backupHistoryCodec';
-import { LOWER_GRADES, gradeChunks, gradesFromChunks, validateLowerGrades } from '../standalone/lowerGradeArchives';
+import { LOWER_GRADES, gradeChunks, gradesFromChunks, mergeGradeScopes, validateLowerGrades } from '../standalone/lowerGradeArchives';
 import { boundedCloudReads } from './boundedCloudReads';
 import { hasReportedLgsScore } from './analytics';
 import type { BranchExam } from './branchHistory';
@@ -504,7 +504,12 @@ export function mergeLocalAndCloudArchives(local: ExamArchiveState, cloud: ExamA
     for (const grade of LOWER_GRADES) {
       const a = local.lowerGrades?.[grade];
       const b = cloud.lowerGrades?.[grade];
-      if (a && b) merged.lowerGrades[grade] = mergePreservingRecords(a, b);
+      if (a && b) {
+        const gradeArchive = mergePreservingRecords(a, b);
+        merged.lowerGrades[grade] = a.branchExams || b.branchExams
+          ? { ...gradeArchive, branchExams: mergeBranchBackup(b.branchExams ?? [], a.branchExams ?? []).exams }
+          : gradeArchive;
+      }
     }
   }
   return { merged, localHadUniqueData: merged.exams.length > cloud.exams.length || merged.students.length > cloud.students.length || merged.students.some(st => st.exams.length > (cloud.students.find(c => c.id === st.id)?.exams.length ?? 0)) };
@@ -685,8 +690,8 @@ export async function replaceSharedSnapshot(
   if (!gradeGroup && Object.keys(incomingGrades).length) {
     throw new Error('Ara sınıf bulut izni henüz etkin değil. Hiçbir bulut kaydı değiştirilmedi; dosya yedeğinizi indirin.');
   }
-  const nextGrades = { ...oldGrades, ...incomingGrades };
-  const lowerCount = Object.values(nextGrades).reduce((count, grade) => count + grade.exams.length, 0);
+  const nextGrades = mergeGradeScopes(oldGrades, incomingGrades);
+  const lowerCount = Object.values(nextGrades).reduce((count, grade) => count + grade.exams.length + (grade.branchExams?.length ?? 0), 0);
   if (!exams.length && !branches.length && !lowerCount) throw new Error('Boş arşiv buluta yazılmaz. Yanlışlıkla tüm okul arşivinin silinmesi engellendi.');
   const students = archive.students.flatMap(student => {
     if (student.exams.some(record => !allIds.has(record.examId))) {

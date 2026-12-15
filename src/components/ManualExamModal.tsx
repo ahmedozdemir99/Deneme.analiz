@@ -1,3 +1,5 @@
+import { examPresentation, computeDenemeNet } from '../utils/examPresentation';
+import type { LowerGrade } from '../types/exam';
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import {
@@ -12,6 +14,7 @@ import { formatTrNumber } from '../utils/analytics';
 
 interface ManualExamModalProps {
   student: StudentProfile;
+  lowerGrade?: LowerGrade;
   nextExamOrder: number;
   isOpen: boolean;
   onClose: () => void;
@@ -39,14 +42,21 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
   isOpen,
   onClose,
   onSave,
+  lowerGrade,
 }) => {
-  const [examName, setExamName] = useState(`8.SINIF GELİŞİM İZLEME ${nextExamOrder}`);
+  const { subjects: gradeSubjects, point } = examPresentation(lowerGrade);
+  const [examName, setExamName] = useState(`${lowerGrade ?? 8}.SINIF GELİŞİM İZLEME ${nextExamOrder}`);
   const [examDate, setExamDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [lgsPuan, setLgsPuan] = useState(() => {
     const latest = student.exams[student.exams.length - 1];
-    return latest ? String(latest.lgsPuan) : '320';
+    return lowerGrade ? '' : latest ? String(latest.lgsPuan) : '320';
   });
-  const [inputs, setInputs] = useState<InputMap>(() => makeInitialInputs(student));
+  const [inputs, setInputs] = useState<InputMap>(() => makeInitialInputs(lowerGrade ? { ...student, exams: [] } : student));
+  const [questions, setQuestions] = useState(() => Object.fromEntries(gradeSubjects.map(({ key }) =>
+    [key, String(student.exams.at(-1)?.subjects[key].soru ?? 0)])));
+  const [penalty, setPenalty] = useState('3');
+  const questionCount = (key: SubjectKey, fallback: number) => lowerGrade ? Math.max(0, Number(questions[key]) || 0) : fallback;
+  const totalQuestions = lowerGrade ? gradeSubjects.reduce((sum, subject) => sum + questionCount(subject.key, subject.questionCount), 0) : TOTAL_LGS_QUESTIONS;
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -55,19 +65,20 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
     const d = Math.max(0, Math.min(soru, parseInt(inputs[key].dogru, 10) || 0));
     const y = Math.max(0, Math.min(soru - d, parseInt(inputs[key].yanlis, 10) || 0));
     const bos = Math.max(0, soru - d - y);
-    const net = Math.round((d - y / 3) * 100) / 100;
-    const basariYuzdesi = Math.round((net / soru) * 100);
-    return { soru, dogru: d, yanlis: y, bos, net, basariYuzdesi };
+    const divisor = lowerGrade ? Number(penalty) : 3;
+    const net = computeDenemeNet(d, y, divisor);
+    const basariYuzdesi = soru ? Math.round((net / soru) * 100) : 0;
+    return { soru, dogru: d, yanlis: y, bos, net, basariYuzdesi, ...(lowerGrade && !soru ? { reported: false as const, countsReported: false as const } : {}) };
   };
 
   const subjects = {} as Record<SubjectKey, SubjectScore>;
   for (const s of SUBJECT_LIST) {
-    subjects[s.key] = computeSubject(s.key, s.questionCount);
+    subjects[s.key] = computeSubject(s.key, questionCount(s.key, s.questionCount));
   }
 
   const totalD = SUBJECT_LIST.reduce((acc, s) => acc + subjects[s.key].dogru, 0);
   const totalY = SUBJECT_LIST.reduce((acc, s) => acc + subjects[s.key].yanlis, 0);
-  const totalB = Math.max(0, TOTAL_LGS_QUESTIONS - totalD - totalY);
+  const totalB = Math.max(0, totalQuestions - totalD - totalY);
   const totalNet = Math.round(SUBJECT_LIST.reduce((acc, s) => acc + subjects[s.key].net, 0) * 100) / 100;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -76,16 +87,25 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
       setError('Lütfen bir deneme adı girin.');
       return;
     }
+    if (lowerGrade && (!totalQuestions || gradeSubjects.some(s => {
+      const q = Number(questions[s.key]);
+      const d = Number(inputs[s.key].dogru);
+      const y = Number(inputs[s.key].yanlis);
+      return ![q, d, y].every(n => Number.isInteger(n) && n >= 0) || q > 500 || d + y > q;
+    }))) {
+      setError('En az bir ders için soru sayısı girin. Doğru ve yanlış toplamı soru sayısını geçemez.');
+      return;
+    }
     const parsedLgs = Number(lgsPuan.replace(',', '.'));
-    if (!Number.isFinite(parsedLgs) || parsedLgs < 0 || parsedLgs > 500) {
-      setError('LGS puanı 0 ile 500 arasında olmalıdır.');
+    if (!Number.isFinite(parsedLgs) || parsedLgs < 0 || (!lowerGrade && parsedLgs > 500)) {
+      setError(lowerGrade ? 'Varsa yayınevinin sıfırdan büyük puanını girin.' : 'LGS puanı 0 ile 500 arasında olmalıdır.');
       return;
     }
 
     const latest = student.exams[student.exams.length - 1];
     for (const s of SUBJECT_LIST) {
-      subjects[s.key].kurumOrt = latest?.subjects[s.key].kurumOrt;
-      subjects[s.key].genelOrt = latest?.subjects[s.key].genelOrt;
+      subjects[s.key].kurumOrt = lowerGrade ? undefined : latest?.subjects[s.key].kurumOrt;
+      subjects[s.key].genelOrt = lowerGrade ? undefined : latest?.subjects[s.key].genelOrt;
     }
 
     const now = new Date().toISOString();
@@ -96,19 +116,19 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
       examDate,
       uploadedAt: now,
       lgsPuan: Math.round(parsedLgs * 1000) / 1000,
-      genelOrtPuan: latest?.genelOrtPuan,
-      okulOrtPuan: latest?.okulOrtPuan,
+      genelOrtPuan: lowerGrade ? undefined : latest?.genelOrtPuan,
+      okulOrtPuan: lowerGrade ? undefined : latest?.okulOrtPuan,
       dereceler: {},
       subjects,
       toplam: {
-        soru: TOTAL_LGS_QUESTIONS,
+        soru: totalQuestions,
         dogru: totalD,
         yanlis: totalY,
         bos: totalB,
         net: totalNet,
-        basariYuzdesi: Math.round((totalNet / TOTAL_LGS_QUESTIONS) * 100),
-        kurumOrt: latest?.toplam.kurumOrt,
-        genelOrt: latest?.toplam.genelOrt,
+        basariYuzdesi: Math.round((totalNet / totalQuestions) * 100),
+        kurumOrt: lowerGrade ? undefined : latest?.toplam.kurumOrt,
+        genelOrt: lowerGrade ? undefined : latest?.toplam.genelOrt,
       },
       kazanimlar: [],
     };
@@ -164,7 +184,7 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">LGS Puanı</label>
+              <label className="block text-xs font-medium text-slate-700">{point}{lowerGrade ? " (varsa)" : ""}</label>
               <input
                 type="text"
                 value={lgsPuan}
@@ -174,6 +194,15 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
             </div>
           </div>
 
+          {lowerGrade && <label className="block text-sm font-medium text-slate-700">
+            Net kuralı
+            <select value={penalty} onChange={e => setPenalty(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-slate-300 px-2">
+              <option value="3">3 yanlış 1 doğruyu götürür</option>
+              <option value="4">4 yanlış 1 doğruyu götürür</option>
+              <option value="2">2 yanlış 1 doğruyu götürür</option>
+              <option value="0">Yanlışlar doğruları götürmez</option>
+            </select>
+          </label>}
           <div className="overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
@@ -187,19 +216,19 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {SUBJECT_LIST.map((s) => {
+                {gradeSubjects.map((s) => {
                   const sc = subjects[s.key];
                   return (
                     <tr key={s.key}>
                       <td className="px-3 py-2 font-medium text-slate-900">{s.label}</td>
                       <td className="px-3 py-2 text-right font-mono text-slate-500 tabular-nums">
-                        {s.questionCount}
+                        {lowerGrade ? <input aria-label={s.label + ' soru sayısı'} type="number" min={0} max={500} value={questions[s.key]} onChange={e => setQuestions(prev => ({ ...prev, [s.key]: e.target.value }))} className="w-16 rounded border border-slate-300 px-2 py-1 text-right" /> : s.questionCount}
                       </td>
                       <td className="px-3 py-2 text-right">
                         <input
                           type="number"
                           min={0}
-                          max={s.questionCount}
+                          max={questionCount(s.key, s.questionCount)}
                           value={inputs[s.key].dogru}
                           onChange={(e) =>
                             setInputs((prev) => ({
@@ -214,7 +243,7 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
                         <input
                           type="number"
                           min={0}
-                          max={s.questionCount}
+                          max={questionCount(s.key, s.questionCount)}
                           value={inputs[s.key].yanlis}
                           onChange={(e) =>
                             setInputs((prev) => ({
@@ -239,7 +268,7 @@ export const ManualExamModal: React.FC<ManualExamModalProps> = ({
                 <tr>
                   <td className="px-3 py-2.5">Toplam</td>
                   <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                    {TOTAL_LGS_QUESTIONS}
+                    {totalQuestions}
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono text-emerald-700 tabular-nums">
                     {totalD}

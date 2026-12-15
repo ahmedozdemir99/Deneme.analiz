@@ -1,7 +1,10 @@
+import { LowerBranchArchiveControls } from '../standalone/LowerBranchArchiveControls';
+import { examPresentation } from '../utils/examPresentation';
+import { lowerGradeClass } from '../standalone/lowerGradeImport';
 import { branchStudentId } from '../utils/branchHistory';
 import { useEffect, useMemo, useState } from 'react';
 import { Download, FileUp } from 'lucide-react';
-import { SUBJECT_LIST, SUBJECT_MAP, type SubjectKey } from '../types/exam';
+import { type LowerGrade, type SubjectKey } from '../types/exam';
 import { downloadBranchTemplate, parseBranchExcel } from '../utils/branchAnalysis';
 import type { BranchExam } from '../utils/branchHistory';
 import { resultFileId, withUploadLock } from '../utils/branchImportSupport';
@@ -14,17 +17,30 @@ import { parseBranchPdf } from '../utils/pdfParser';
 const field = 'mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
 const panel = 'min-w-0 [overflow-wrap:anywhere] rounded-xl border border-slate-200 bg-white p-4 sm:p-5';
 
-export function BranchAnalysisView() {
-  const [exams, setExams] = useState(readBranchExams);
+type ScopedBranchArchive = {
+  grade: LowerGrade;
+  exams: BranchExam[];
+  update: typeof updateBranchExams;
+};
+
+export function BranchAnalysisView({ scope }: { scope?: ScopedBranchArchive } = {}) {
+  const lowerGrade = scope?.grade;
+  const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP } = examPresentation(lowerGrade);
+  const readArchive = () => scope?.exams ?? readBranchExams();
+  const updateArchive = scope?.update ?? updateBranchExams;
+  const ArchiveControls = scope ? LowerBranchArchiveControls : BranchArchiveControls;
+  const [exams, setExams] = useState(readArchive);
   useEffect(() => {
+    if (lowerGrade) return;
     const refresh = () => setExams(readBranchExams());
     window.addEventListener('deneme-branch-archive-changed', refresh);
     return () => window.removeEventListener('deneme-branch-archive-changed', refresh);
-  }, []);
+  }, [lowerGrade]);
+  useEffect(() => { if (scope) setExams(scope.exams); }, [scope?.exams]);
   const [examId, setExamId] = useState(() => exams[0]?.id ?? '');
   const [filter, setFilter] = useState<SubjectKey | 'all'>('all');
   const [subject, setSubject] = useState<SubjectKey>('matematik');
-  const [questionCount, setQuestionCount] = useState(SUBJECT_MAP.matematik.questionCount);
+  const [questionCount, setQuestionCount] = useState(lowerGrade ? 0 : SUBJECT_MAP.matematik.questionCount);
   const [file, setFile] = useState<File | null>(null);
   const [classroom, setClassroom] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,7 +59,7 @@ export function BranchAnalysisView() {
 
   return (
     <div className="min-w-0 space-y-5">
-      {exams.length > 0 && <BranchHistory exams={exams} filter={filter} onFilterChange={(value) => {
+      {exams.length > 0 && <BranchHistory lowerGrade={lowerGrade} exams={exams} filter={filter} onFilterChange={(value) => {
         setFilter(value);
         setClassroom('');
       }} />}
@@ -70,10 +86,15 @@ export function BranchAnalysisView() {
             const parsed = /\.pdf$/i.test(file.name)
               ? await parseBranchPdf(source, options)
               : parseBranchExcel(source, options, file.name);
-            const item: BranchExam = { id, name, date, subject, results: parsed };
+            const results = lowerGrade ? parsed.map(row => {
+              const section = lowerGradeClass(row.classroom || options.defaultClassroom, lowerGrade);
+              if (!section) throw new Error('Dosyadaki şubeler seçili sınıfla uyuşmuyor veya eksik. Hiçbir branş sonucu kaydedilmedi.');
+              return { ...row, classroom: section };
+            }) : parsed;
+            const item: BranchExam = { id, name, date, subject, results };
             const result = await withUploadLock('branch', () => {
-              const imported = importBranchExam(readBranchExams(), item);
-              if (!imported.duplicate) updateBranchExams(() => imported.exams);
+              const imported = importBranchExam(readArchive(), item);
+              if (!imported.duplicate) updateArchive(current => importBranchExam(current, item).exams);
               return imported;
             });
             setExams(result.exams);
@@ -93,7 +114,7 @@ export function BranchAnalysisView() {
             <select value={subject} disabled={busy} className={field} onChange={(event) => {
               const value = event.target.value as SubjectKey;
               setSubject(value);
-              setQuestionCount(SUBJECT_MAP[value].questionCount);
+              setQuestionCount(lowerGrade ? 0 : SUBJECT_MAP[value].questionCount);
             }}>
               {SUBJECT_LIST.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
             </select>
@@ -109,7 +130,7 @@ export function BranchAnalysisView() {
             <input name="examName" maxLength={160} placeholder="Boşsa dosya adı kullanılır" className={field} disabled={busy} />
           </label>
           <label className="text-sm font-semibold">Sınıf (isteğe bağlı)
-            <input name="defaultClassroom" maxLength={30} placeholder="Dosyada yoksa, ör. 8-B" className={field} disabled={busy} />
+            <input name="defaultClassroom" maxLength={30} placeholder={'Dosyada yoksa, ör. ' + (lowerGrade ?? 8) + '-B'} className={field} disabled={busy} />
           </label>
           <label className="text-sm font-semibold sm:col-span-2 lg:col-span-1">Sonuç dosyası
             <input type="file" accept=".pdf,.xlsx,.xls,.csv" className={`${field} overflow-hidden text-ellipsis whitespace-nowrap file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-2 file:py-1 file:font-semibold file:text-slate-700`} disabled={busy} required
@@ -147,14 +168,14 @@ export function BranchAnalysisView() {
           </label>}
         </div>
         <h2 className="mt-4 font-semibold text-slate-900">{SUBJECT_MAP[exam.subject].label} · {exam.name}</h2>
-        <BranchArchiveControls key={`archive:${exam.id}`} exam={exam} onChange={(next) => {
+        <ArchiveControls key={`archive:${exam.id}`} exam={exam} updateArchive={updateArchive} onChange={(next) => {
           setExams(next);
           const remaining = next.find((item) => item.id === exam.id);
           if (!remaining?.results.some((row) => row.classroom === classroom)) setClassroom('');
         }} />
         <BranchReport key={exam.id} allRows={exam.results} rows={results} exam={exam} exams={exams} onSaveOutcomes={(updated) => {
           const byId = new Map(updated.map(row => [branchStudentId(row), row]));
-          setExams(updateBranchExams(current => current.map(item => item.id === exam.id ? {...item, results: item.results.map(row => {
+          setExams(updateArchive(current => current.map(item => item.id === exam.id ? {...item, results: item.results.map(row => {
             const incoming = byId.get(branchStudentId(row));
             return !row.outcomes?.length && incoming?.outcomes?.length ? {...row, outcomes: incoming.outcomes} : row;
           })} : item)));

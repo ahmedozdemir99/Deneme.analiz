@@ -1,6 +1,8 @@
+import { examPresentation } from '../utils/examPresentation';
+import type { LowerGrade } from '../types/exam';
 import { useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { SUBJECT_LIST, SUBJECT_MAP, type SubjectKey } from '../types/exam';
+import { type SubjectKey } from '../types/exam';
 import { formatTrNumber } from '../utils/analytics';
 import { branchHistoryChange, branchHistoryStudents, branchStudentHistory, branchSubjectAverages, type BranchExam } from '../utils/branchHistory';
 
@@ -10,7 +12,8 @@ const dateLabel = (date: string) => date.split('-').reverse().join('.');
 const netLabel = (value: number | null) => value === null ? '—' : formatTrNumber(value);
 const signed = (value: number) => (value > 0 ? '+' : '') + formatTrNumber(value);
 
-export function BranchHistory({ exams, filter, onFilterChange }: {
+export function BranchHistory({ exams, filter, onFilterChange, lowerGrade }: {
+  lowerGrade?: LowerGrade;
   exams: BranchExam[];
   filter: SubjectKey | 'all';
   onFilterChange: (value: SubjectKey | 'all') => void;
@@ -18,7 +21,8 @@ export function BranchHistory({ exams, filter, onFilterChange }: {
   const [preferredStudent, setPreferredStudent] = useState('');
   const [preferredSubject, setPreferredSubject] = useState<SubjectKey>();
   const [selectedPoint, setSelectedPoint] = useState('');
-  const subjects = useMemo(() => SUBJECT_LIST.filter(({ key }) => exams.some((exam) => exam.subject === key)), [exams]);
+  const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP } = examPresentation(lowerGrade);
+  const subjects = useMemo(() => SUBJECT_LIST.filter(({ key }) => exams.some((exam) => exam.subject === key)), [exams, SUBJECT_LIST]);
   const students = useMemo(() => branchHistoryStudents(exams), [exams]);
   const student = students.find(([id]) => id === preferredStudent) ?? students[0];
   const studentId = student?.[0] ?? '';
@@ -29,7 +33,7 @@ export function BranchHistory({ exams, filter, onFilterChange }: {
     : studentSubjects.find(({ key }) => key === preferredSubject)?.key ?? studentSubjects[0]?.key ?? subjects[0]?.key;
   const history = timelineSubject ? histories.get(timelineSubject) ?? [] : [];
   const change = branchHistoryChange(history);
-  const averages = useMemo(() => branchSubjectAverages(exams, filter, studentId), [exams, filter, studentId]);
+  const averages = useMemo(() => branchSubjectAverages(exams, filter, studentId, lowerGrade), [exams, filter, studentId, lowerGrade]);
   const active = history.find(({ id }) => id === selectedPoint) ?? history.at(-1);
   const byId = new Map(history.map((point) => [point.id, point]));
   const subjectName = timelineSubject ? SUBJECT_MAP[timelineSubject].label : '';

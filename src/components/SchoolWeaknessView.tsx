@@ -1,6 +1,8 @@
+import { examPresentation } from '../utils/examPresentation';
+import type { LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
-import { ExamArchiveState, SUBJECT_LIST, SUBJECT_MAP, SubjectKey } from '../types/exam';
+import { ExamArchiveState, SubjectKey } from '../types/exam';
 import {
   buildSchoolKazanimWeaknesses,
   formatTrNumber,
@@ -8,6 +10,7 @@ import {
 } from '../utils/analytics';
 
 interface SchoolWeaknessViewProps {
+  lowerGrade?: LowerGrade;
   state: ExamArchiveState;
   onSelectStudent: (studentId: string) => void;
 }
@@ -15,7 +18,9 @@ interface SchoolWeaknessViewProps {
 export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
   state,
   onSelectStudent,
+  lowerGrade,
 }) => {
+  const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP } = examPresentation(lowerGrade);
   const sortedExams = useMemo(
     () => [...state.exams].sort((a, b) => a.examOrder - b.examOrder),
     [state.exams]
@@ -64,7 +69,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
         if (selectedExamId !== 'ALL' && !history.some(e => e.examId === selectedExamId)) return [];
         const exams = supportMode === 'latest' ? history.slice(-1) : supportMode === 'three' ? history.slice(-3) : history;
         return subjects.flatMap(subject => {
-          const scores = exams.map(e => e.subjects[subject]).filter(s => s && s.soru > 0);
+          const scores = exams.map(e => e.subjects[subject]).filter(s => s && s.soru > 0 && s.reported !== false && s.countsReported !== false);
           if (!scores.length) return [];
           const pct = scores.reduce((sum, s) => sum + 100 * s.dogru / s.soru, 0) / scores.length;
           const net = scores.reduce((sum, s) => sum + s.net, 0) / scores.length;
@@ -77,7 +82,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
         });
       })
       .sort((a, b) => a.pct - b.pct || a.net - b.net);
-  }, [state, sortedExams, selectedClass, selectedSubject, selectedExamId, supportMode, critical, threshold, level]);
+  }, [state, sortedExams, selectedClass, selectedSubject, selectedExamId, supportMode, critical, threshold, level, SUBJECT_LIST]);
 
   return (
     <div className="space-y-6">
