@@ -60,6 +60,17 @@ export default defineConfig(() => {
           directoryIndex: '__network_navigation__',
           navigateFallbackDenylist: [/./],
           runtimeCaching: [
+            // Cache the Turkish dictionary only after someone starts OCR.
+            {
+              urlPattern: ({ sameOrigin, url }) =>
+                sameOrigin && /^\/assets\/ocr\/[^/]+\/tur\.traineddata\.gz$/.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'deneme-turkish-ocr',
+                expiration: { maxEntries: 2, maxAgeSeconds: 60 * 60 * 24 * 180 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
             {
               urlPattern: ({ request, sameOrigin, url }) =>
                 request.mode === 'navigate' && sameOrigin && url.pathname === '/',
@@ -126,8 +137,8 @@ export default defineConfig(() => {
     build: {
       rolldownOptions: {
         output: {
-          assetFileNames: asset => asset.names.includes('eng.traineddata.gz')
-            ? 'assets/ocr/[hash]/eng.traineddata.gz'
+          assetFileNames: asset => asset.names.some(name => /^(eng|tur)\.traineddata\.gz$/.test(name))
+            ? 'assets/ocr/[hash]/[name][extname]'
             : 'assets/[name]-[hash][extname]',
         },
       },

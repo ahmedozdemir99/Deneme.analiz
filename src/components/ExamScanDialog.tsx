@@ -7,6 +7,7 @@ import {
 } from '../utils/examScan';
 import { detectPaperCorners, detectTextTilt, enhanceDocument, straightenWithoutCrop, type ScanTone } from '../utils/scanEnhance';
 import { ScanBurstCamera } from './ScanBurstCamera';
+import { estimatePageWarp, flattenDocument, hasPageWarp, NO_WARP, type PageWarp } from '../utils/scanDewarp';
 
 type ScanPage = {
   id: number;
@@ -18,6 +19,7 @@ type ScanPage = {
   cropSource: 'auto' | 'manual' | 'full';
   tone: ScanTone;
   tilt: number;
+  warp: PageWarp;
   aspect: PageAspect;
   adjustments: Adjustments;
   number: string;
@@ -72,12 +74,17 @@ async function imageKey(file: File) {
 const isUncropped = (corners: Corners) => corners.every((point, i) =>
   point.x === FULL_CORNERS[i].x && point.y === FULL_CORNERS[i].y);
 
-async function renderPage(page: ScanPage, edge: number, adjust = true) {
+async function renderPage(page: ScanPage, edge: number, adjust = true, flatten = true) {
   const original = await photoCanvas(page.file, page.rotation, page.region, edge);
   let result = original;
   try {
     if (!isUncropped(page.corners)) result = straighten(original, page.corners, page.aspect);
     else if (page.tilt) result = straightenWithoutCrop(original, page.tilt);
+    if (flatten && hasPageWarp(page.warp)) {
+      const old = result;
+      result = flattenDocument(old, page.warp);
+      if (old !== original) old.width = old.height = 1;
+    }
     if (adjust) {
       enhanceDocument(result, page.tone);
       applyAdjustments(result, page.adjustments);
@@ -103,6 +110,7 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
   const url = useBlobUrl(image?.mode === mode ? image.blob : null);
   const { id, file, rotation, region } = page;
   const previewCorners = mode === 'preview' ? page.corners : null;
+  const previewWarp = mode === 'preview' ? page.warp : NO_WARP;
   const previewTilt = mode === 'preview' ? page.tilt : 0;
   const previewTone = mode === 'preview' ? page.tone : 'original';
   const previewAdjustments = mode === 'preview' ? page.adjustments : null;
@@ -113,7 +121,7 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
   const rasterRatio = image ? image.width / image.height : 1;
   const magnified = cornerFocus !== null ? page.corners[cornerFocus] : null;
   useEffect(() => {
-    const key = JSON.stringify([id, mode, rotation, region, previewCorners, aspect, previewAdjustments, previewTone, previewTilt]);
+    const key = JSON.stringify([id, mode, rotation, region, previewCorners, aspect, previewAdjustments, previewTone, previewTilt, previewWarp]);
     const hit = cache.get(key);
     if (hit) {
       cache.delete(key);
@@ -140,6 +148,11 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
         if (!current) return;
         canvas = previewCorners && !isUncropped(previewCorners) ? straighten(original, previewCorners, aspect)
           : previewTilt ? straightenWithoutCrop(original, previewTilt) : original;
+        if (hasPageWarp(previewWarp)) {
+          const old = canvas;
+          canvas = flattenDocument(old, previewWarp);
+          if (old !== original) old.width = old.height = 1;
+        }
         if (mode === 'preview') enhanceDocument(canvas, previewTone);
         if (previewAdjustments) applyAdjustments(canvas, previewAdjustments);
         const { width, height } = canvas;
@@ -156,7 +169,7 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
       }
     }, mode === 'preview' ? 45 : 0);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [mode, id, cache, file, rotation, region, previewCorners, previewAdjustments, aspect, previewTone, previewTilt]);
+  }, [mode, id, cache, file, rotation, region, previewCorners, previewAdjustments, aspect, previewTone, previewTilt, previewWarp]);
 
   function move(index: number, x: number, y: number) {
     const corners = page.corners.map((point, i) => i === index
@@ -275,6 +288,8 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const [status, setStatus] = useState<Status>();
   const [confirmClear, setConfirmClear] = useState(false);
   const [burst, setBurst] = useState(false);
+  const [showWarp, setShowWarp] = useState(false);
+  const [textPreview, setTextPreview] = useState<{ page: number; body: string } | null>(null);
   const active = pages.find(p => p.id === activeId) ?? pages[0];
   const activeIndex = active ? pages.indexOf(active) : -1;
   function selectPage(id: number) {
@@ -312,6 +327,8 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       if (dialog.current?.open) dialog.current.close();
       setConfirmClear(false);
       setBurst(false);
+      setShowWarp(false);
+      setTextPreview(null);
     }
   }, [open]);
 
@@ -348,7 +365,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     const tilt = detected ? 0 : detectTextTilt(canvas);
     const thumbnail = await canvasBlob(canvas, .78);
     return { ...source, id: next.current++, corners: detected ?? FULL_CORNERS, cropSource: detected ? 'auto' : 'full',
-      tilt, tone: 'color', aspect: 'estimate', print, number: '', thumbnail, reviewed: false, adjustments: CLEAN_ADJUSTMENTS };
+      tilt, warp: NO_WARP, tone: 'color', aspect: 'estimate', print, number: '', thumbnail, reviewed: false, adjustments: CLEAN_ADJUSTMENTS };
   }
 
   function importFiles(files: File[]) {
@@ -398,6 +415,9 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   }
 
   function update(id: number, fields: Partial<ScanPage>) {
+    if (Object.keys(fields).some(key => !['number', 'reviewed'].includes(key))) {
+      setTextPreview(current => current?.page === id ? null : current);
+    }
     setPages(current => current.map(page => page.id === id ? { ...page, ...fields } : page));
   }
 
@@ -454,12 +474,12 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       const print = fingerprint(corrected);
       const thumbnail = await canvasBlob(corrected, .78);
       corrected.width = corrected.height = 1;
-      update(page.id, { rotation, region, corners, print, thumbnail });
+      update(page.id, { rotation, region, corners, warp: NO_WARP, print, thumbnail });
     });
   }
 
   function restoreFullPhoto(page: ScanPage) {
-    update(page.id, { corners: FULL_CORNERS, aspect: 'estimate', cropSource: 'full', tilt: 0 });
+    update(page.id, { corners: FULL_CORNERS, aspect: 'estimate', cropSource: 'full', tilt: 0, warp: NO_WARP });
   }
   function redetect(page: ScanPage) {
     void run('Sayfa kenarları aranıyor…', async () => {
@@ -476,36 +496,81 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           setStatus({ text: 'Dört köşe güvenle bulunamadı. Mevcut kırpma değişmedi; köşeleri elle seçebilirsin.' });
           return;
         }
-        update(page.id, { corners, cropSource: 'auto', aspect: 'estimate', tilt: 0 });
+        update(page.id, { corners, cropSource: 'auto', aspect: 'estimate', tilt: 0, warp: NO_WARP });
         setStatus({ text: 'Bu sayfanın köşeleri otomatik hizalandı.' });
       } finally { sample.width = sample.height = 1; }
     });
   }
 
-  function download() {
-    void run('PDF hazırlanıyor…', async () => {
+  function detectWarp(page: ScanPage) {
+    void run('Sayfanın kıvrımı ölçülüyor…', async () => {
+      const canvas = await renderPage(page, 540, false, false);
+      try {
+        const mesh = estimatePageWarp(canvas);
+        if (!mesh) {
+          setStatus({ text: 'Yeterli hizalama çizgisi bulunamadı; görüntü değişmedi. İstersen kıvrımı elle düzelt.' });
+          return;
+        }
+        update(page.id, { warp: { ...NO_WARP, mesh } });
+        setStatus({ text: 'Kıvrım düzeltmesi uygulandı. Sonucu önizlemede kontrol edebilirsin.' });
+      } finally { canvas.width = canvas.height = 1; }
+    });
+  }
+
+  function downloadFile(file: Blob, title: string, extension: string) {
+    const url = URL.createObjectURL(file);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.(pdf|txt)$/i, '') + '.' + extension;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  function readText(page: ScanPage) {
+    void run('Türkçe metin okuyucu hazırlanıyor…', async () => {
+      setTextPreview(null);
+      const { withScanTextReader, recognizeScan } = await import('../utils/scanText');
+      const canvas = await renderPage(page, 2450);
+      try {
+        const result = await withScanTextReader(worker => {
+          setBusy('Seçili sayfanın metni okunuyor…');
+          return recognizeScan(worker, canvas);
+        });
+        setTextPreview({ page: page.id, body: result.text });
+        setStatus({ text: result.text ? 'Sayfanın metni hazır.' : 'Bu sayfada okunabilir metin bulunamadı.' });
+      } finally { canvas.width = canvas.height = 1; }
+    });
+  }
+
+  function download(searchable = false) {
+    void run(searchable ? 'Türkçe metin okuyucu hazırlanıyor…' : 'PDF hazırlanıyor…', async () => {
       if (!pages.length) return;
       if (repeatedNumbers) throw new Error('Aynı kitapçık numarasına sahip sayfaları kaldırın veya numaralarını düzeltin.');
       if (duplicates.size) throw new Error('İşaretli tekrarları kaldırın veya farklı sayfa olarak onaylayın.');
       const { createScanPdf } = await import('../utils/scanPdf');
       const title = name.trim() || 'Deneme kitapçığı';
-      const file = await createScanPdf(pages.length, title, async index => {
-        const canvas = await renderPage(pages[index], compact ? 1750 : 3200);
-        try {
-          return await canvasBlob(canvas, compact ? .82 : .94);
-        } finally {
-          canvas.width = canvas.height = 1;
-        }
-      }, finished => setBusy(`PDF hazırlanıyor · ${finished}/${pages.length}`));
-      const url = URL.createObjectURL(file);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.pdf$/i, '') + '.pdf';
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setStatus({ text: `${pages.length} sayfalık PDF hazır. İndirme başlatıldı.` });
+      const create = (readLayer?: (image: Blob, index: number) => Promise<Uint8Array | undefined>) =>
+        createScanPdf(pages.length, title, async index => {
+          const canvas = await renderPage(pages[index], compact ? 1750 : 3200);
+          try { return await canvasBlob(canvas, compact ? .82 : .94); }
+          finally { canvas.width = canvas.height = 1; }
+        }, finished => setBusy(`PDF hazırlanıyor · ${finished}/${pages.length}`), readLayer);
+      let blanks = 0;
+      const file = searchable ? await (async () => {
+        const { withScanTextReader, recognizeScan } = await import('../utils/scanText');
+        return withScanTextReader(worker => create(async (image, i) => {
+          setBusy(`Türkçe OCR · ${i + 1}/${pages.length}`);
+          const result = await recognizeScan(worker, image, true);
+          if (!result.text || !result.pdf) { blanks++; return undefined; }
+          return result.pdf;
+        }));
+      })() : await create();
+      downloadFile(file, searchable ? title.replace(/\.pdf$/i, '') + ' - aranabilir' : title, 'pdf');
+      setStatus({ text: searchable
+        ? (blanks ? `PDF indirildi. ${blanks} sayfada metin okunamadı; görseller korundu.` : `${pages.length} sayfalık aranabilir PDF hazır.`)
+        : `${pages.length} sayfalık PDF hazır. İndirme başlatıldı.` });
     });
   }
 
@@ -540,8 +605,8 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       <div className="space-y-4 p-4 sm:p-5">
         {active && open && <section className="mx-auto max-w-3xl" aria-label="Seçili PDF sayfasının önizlemesi">
           <fieldset disabled={!!busy} className="space-y-2">
-            <CropPreview key={active.id} page={active} cache={previewCache.current} onChange={corners => update(active.id, { corners, cropSource: 'manual', tilt: 0 })}
-              onAspect={aspect => update(active.id, { aspect, cropSource: 'manual' })} onPage={changePage} />
+            <CropPreview key={active.id} page={active} cache={previewCache.current} onChange={corners => update(active.id, { corners, cropSource: 'manual', tilt: 0, warp: NO_WARP })}
+              onAspect={aspect => update(active.id, { aspect, cropSource: 'manual', warp: NO_WARP })} onPage={changePage} />
           </fieldset>
         </section>}
         <div role="group" aria-label="Fotoğraf ekleme seçenekleri" className="mx-auto grid max-w-3xl grid-cols-2 items-stretch gap-2">
@@ -630,7 +695,32 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                   <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4 shrink-0" /> 90° döndür</button>
                   <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>Tam fotoğraf</button>
                   <button type="button" className={button + ' col-span-2'} onClick={() => redetect(active)}>Köşeleri otomatik bul</button>
+                  <button type="button" className={button} aria-expanded={showWarp} onClick={() => setShowWarp(!showWarp)}>Kıvrım düzeltme</button>
+                  <button type="button" className={button} onClick={() => readText(active)}>Metni oku (OCR)</button>
                 </div>
+                {showWarp && <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                  <p className="text-xs text-slate-700">Önce köşeleri hizala. Sonra çizgili sayfada Otomatik düzleştir’i dene veya ayarları elle yap.</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" className={primary} onClick={() => detectWarp(active)}>Otomatik düzleştir</button>
+                    <button type="button" className={button} onClick={() => update(active.id, { warp: NO_WARP })}>Kıvrımı sıfırla</button>
+                  </div>
+                  <label className="flex flex-col gap-1 text-xs font-medium">Satır kıvrımı · {active.warp.curve}
+                    <input type="range" min={-65} max={65} value={active.warp.curve}
+                      onChange={event => update(active.id, { warp: { ...active.warp, curve: Number(event.target.value) } })} />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-medium">Orta kat genişliği · {active.warp.pinch}
+                    <input type="range" min={-70} max={70} value={active.warp.pinch}
+                      onChange={event => update(active.id, { warp: { ...active.warp, pinch: Number(event.target.value) } })} />
+                  </label>
+                </div>}
+                {textPreview?.page === active.id && <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                  <label className="block text-xs font-bold" htmlFor="scan-ocr-text">Sayfadan okunan Türkçe metin</label>
+                  <textarea id="scan-ocr-text" className="min-h-28 w-full rounded border border-slate-200 p-2 text-sm" value={textPreview.body} readOnly />
+                  <button type="button" className={button} disabled={!textPreview.body}
+                    onClick={() => downloadFile(new Blob([textPreview.body], { type: 'text/plain;charset=utf-8' }),
+                      (name.trim() || 'Deneme kitapçığı') + ' - sayfa ' + (activeIndex + 1), 'txt')}>Metni indir (.txt)</button>
+                  <p className="text-xs text-slate-600">El yazısı, formüller ve düşük kaliteli çekimlerde okuma hataları olabilir.</p>
+                </div>}
                 <div role="group" className="grid grid-cols-3 items-stretch gap-2" aria-label="Seçili sayfanın sırası">
                   <button type="button" className={iconButton} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3 shrink-0" /> Sırada öne al</button>
                   <button type="button" className={iconButton} disabled={activeIndex >= pages.length - 1} onClick={() => move(active.id, 1)}><ArrowDown className="size-3 shrink-0" /> Sırada arkaya al</button>
@@ -649,7 +739,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                 {isUncropped(active.corners) && <label className="flex flex-col gap-1 text-xs font-medium">
                   İnce hizalama · {active.tilt.toLocaleString('tr-TR')}°
                   <input type="range" min={-10} max={10} step={.2} value={active.tilt}
-                    onChange={event => update(active.id, { tilt: Number(event.target.value) })} />
+                    onChange={event => update(active.id, { tilt: Number(event.target.value), warp: NO_WARP })} />
                 </label>}
                 <div className="grid gap-3 sm:grid-cols-3">
                   {([['light', 'Işık dengeleme'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
@@ -662,6 +752,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                 </div>
                 <button type="button" className={button} onClick={() => {
                   setPages(current => current.map(page => ({ ...page, adjustments: active.adjustments, tone: active.tone })));
+                  setTextPreview(null);
                   setStatus({ text: 'Görüntü ayarları tüm sayfalara uygulandı.' });
                 }}>Ayarları tüm sayfalara uygula</button>
               </fieldset>
@@ -678,7 +769,9 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           <input type="checkbox" checked={compact} onChange={event => setCompact(event.target.checked)} disabled={!!busy} />
           Daha küçük PDF (paylaşım için)
         </label>
-        <button type="button" className={primary} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0} onClick={download}><Download className="size-4 shrink-0" /> PDF indir</button>
+        <button type="button" className={primary} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0} onClick={() => download()}><Download className="size-4 shrink-0" /> PDF indir</button>
+        <button type="button" className={button + ' col-span-2'} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0}
+          onClick={() => download(true)}>Aranabilir PDF indir (Türkçe OCR)</button>
       </div>
     </dialog>
   );

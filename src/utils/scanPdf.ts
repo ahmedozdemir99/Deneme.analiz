@@ -5,6 +5,7 @@ export async function createScanPdf(
   title: string,
   render: (index: number) => Promise<Blob>,
   onProgress: (finished: number) => void,
+  recognize?: (image: Blob, index: number) => Promise<Uint8Array | undefined>,
 ) {
   if (!count) throw new Error('PDF için en az bir sayfa ekleyin.');
   const pdf = await PDFDocument.create();
@@ -13,8 +14,10 @@ export async function createScanPdf(
   const margin = 9;
   for (let index = 0; index < count; index++) {
     let image;
+    let source: Blob;
     try {
-      image = await pdf.embedJpg(await (await render(index)).arrayBuffer());
+      source = await render(index);
+      image = await pdf.embedJpg(await source.arrayBuffer());
     } catch (error) {
       throw new Error(`PDF sayfası ${index + 1} hazırlanamadı. Önizlemesini kontrol edip yeniden dene.`, { cause: error });
     }
@@ -24,7 +27,16 @@ export async function createScanPdf(
     const scale = Math.min((width - 2 * margin) / image.width, (height - 2 * margin) / image.height);
     const w = image.width * scale;
     const h = image.height * scale;
-    pdf.addPage([width, height]).drawImage(image, { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h });
+    const layout = { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
+    const page = pdf.addPage([width, height]);
+    page.drawImage(image, layout);
+    if (recognize) {
+      const bytes = await recognize(source, index);
+      if (bytes) {
+        const [layer] = await pdf.embedPdf(bytes, [0]);
+        page.drawPage(layer, layout);
+      }
+    }
     onProgress(index + 1);
   }
   const bytes = await pdf.save();
