@@ -1,4 +1,4 @@
-import { lowerGradeClass, requireLowerGradeBundle, type LowerGrade } from '../standalone/lowerGradeImport';
+import { reviewLowerPdfSections, sourceLowerGradeClass, requireLowerGradeBundle, type LowerGrade, type LowerPdfSectionCorrection } from '../standalone/lowerGradeImport';
 import { combineNumberedPdfSessions } from './splitSessions';
 import { branchColumn, branchQuestionColumn, buildBranchResults, readBranchItems, validBranchColumns, type BranchTableColumn, type BranchItems, type BranchOptions, type BranchSourceRow } from './branchAnalysis';
 import { matchSubjectLabel as branchMatchSubjectLabel } from './examLabels';
@@ -853,7 +853,7 @@ function parseTabularListPage(
     rowsOut.push({
       numara: noVal,
       name,
-      sinif: lowerGrade ? lowerGradeClass(sinifTok?.str ?? '', lowerGrade) || '' : sinifTok ? normalizeClassName(sinifTok.str) : '8-A',
+      sinif: lowerGrade ? sourceLowerGradeClass(sinifTok?.str ?? '', lowerGrade) || '' : sinifTok ? normalizeClassName(sinifTok.str) : '8-A',
       subjects,
       toplam,
       lgsPuan,
@@ -1028,7 +1028,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number, lowerGrad
 
       name = nameToks.map((t) => t.str).join(' ').replace(/\s+/g, ' ').trim();
       if (noTok) numara = noTok.str.trim();
-      if (sinifTok) sinif = lowerGrade ? lowerGradeClass(sinifTok.str, lowerGrade) : normalizeClassName(sinifTok.str);
+      if (sinifTok) sinif = lowerGrade ? sourceLowerGradeClass(sinifTok.str, lowerGrade) : normalizeClassName(sinifTok.str);
     }
   }
 
@@ -1041,7 +1041,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number, lowerGrad
       const noMatch = joined.match(/(?:Numara|Öğr\.?\s*No|Okul\s*No)\s*[:\-]\s*(\d+)/i);
       if (noMatch) numara = noMatch[1].trim();
       const clsMatch = joined.match(/(?:Sınıf|Şube)\s*[:\-]\s*(\d{1,2}[./\-]?[A-ZÇĞİÖŞÜ0-9]+)/i);
-      if (clsMatch) sinif = lowerGrade ? lowerGradeClass(clsMatch[1], lowerGrade) : normalizeClassName(clsMatch[1]);
+      if (clsMatch) sinif = lowerGrade ? sourceLowerGradeClass(clsMatch[1], lowerGrade) : normalizeClassName(clsMatch[1]);
     }
   }
 
@@ -1333,6 +1333,7 @@ export async function parseExamPdf(
     examOrder?: number;
     isSample?: boolean;
     lowerGrade?: LowerGrade;
+    lowerPdfSectionCorrection?: LowerPdfSectionCorrection;
     onProgress?: (currentPage: number, totalPages: number) => void;
   }
 ): Promise<ParsedExamBundle> {
@@ -1438,6 +1439,9 @@ export async function parseExamPdf(
     options?.onProgress?.(pageNum, totalPages);
   }
 
+  // Release PDF worker resources before validation, including when the user retries an import.
+  await loadingTask.destroy();
+
   // Deduplicate okulListRows in case a PDF repeated students across sections
   const uniqueOkulMap = new Map<string, OkulListRow>();
   for (const row of okulListRows) {
@@ -1542,7 +1546,7 @@ export async function parseExamPdf(
         studentKey: buildStudentKey(sp.numara, cleanName, sp.sinif),
         numara: sp.numara,
         name: cleanName,
-        sinif: lowerGrade ? lowerGradeClass(sp.sinif, lowerGrade) : normalizeClassName(sp.sinif),
+        sinif: lowerGrade ? sourceLowerGradeClass(sp.sinif, lowerGrade) : normalizeClassName(sp.sinif),
         record,
       });
     }
@@ -1579,7 +1583,7 @@ export async function parseExamPdf(
         studentKey: buildStudentKey(row.numara, row.name, row.sinif),
         numara: row.numara,
         name: row.name,
-        sinif: lowerGrade ? lowerGradeClass(row.sinif, lowerGrade) : normalizeClassName(row.sinif),
+        sinif: lowerGrade ? sourceLowerGradeClass(row.sinif, lowerGrade) : normalizeClassName(row.sinif),
         record,
       });
     }
@@ -1634,6 +1638,8 @@ export async function parseExamPdf(
   const uniqueRecords = Array.from(dedupedRecordsMap.values());
   records.length = 0;
   records.push(...uniqueRecords);
+
+  if (lowerGrade) reviewLowerPdfSections(records, lowerGrade, options?.lowerPdfSectionCorrection);
 
   // Compute school averages if not explicitly provided in header
   const validScores = records.map(r => r.record.lgsPuan).filter(score => Number.isFinite(score) && score > 0);

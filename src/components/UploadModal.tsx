@@ -10,7 +10,7 @@ import {
   Download,
 } from 'lucide-react';
 import { ExamMeta, ParsedExamBundle } from '../types/exam';
-import type { LowerGrade } from '../standalone/lowerGradeImport';
+import { LowerPdfSectionConflict, type LowerGrade, type LowerPdfSectionCorrection } from '../standalone/lowerGradeImport';
 import { parseExamPdf } from '../utils/pdfParser';
 import { downloadGradeExcelTemplate, parseExamExcel } from '../utils/excelHandler';
 
@@ -71,6 +71,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [progressText, setProgressText] = useState('');
   const [progressPct, setProgressPct] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [sectionReview, setSectionReview] = useState<{ file: File; correction: LowerPdfSectionCorrection } | null>(null);
   const [resultSummary, setResultSummary] = useState<UploadResultSummary | null>(null);
 
   useEffect(() => {
@@ -83,6 +84,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const handleFilesAdded = (files: FileList | null) => {
     if (!files) return;
+    setSectionReview(null);
     const supported = Array.from(files).filter((f) => isPdfFile(f) || isExcelFile(f));
     if (supported.length === 0) {
       setErrorMsg('Lütfen PDF (.pdf) veya Excel (.xlsx, .xls, .csv) formatında deneme sonuç dosyası seçin.');
@@ -98,11 +100,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   };
 
   const removeFile = (index: number) => {
+    setSectionReview(null);
     setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleParseAll = async () => {
-    if (selectedFiles.length === 0) return;
+  const handleParseAll = async (approved?: typeof sectionReview) => {
+    if (isParsing || selectedFiles.length === 0) return;
+    setSectionReview(null);
     setIsParsing(true);
     setErrorMsg(null);
     setResultSummary(null);
@@ -133,6 +137,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             examDate,
             examOrder: nextExamOrder + i,
             lowerGrade,
+            lowerPdfSectionCorrection: approved?.file === file && selectedFiles.length === 1 ? approved.correction : undefined,
             onProgress: (cur, total) => {
               const fileBase = (i / selectedFiles.length) * 100;
               const fileSpan = (1 / selectedFiles.length) * 100;
@@ -155,6 +160,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       setTargetExamId('');
       setProgressPct(100);
     } catch (err) {
+      if (err instanceof LowerPdfSectionConflict && selectedFiles.length === 1) {
+        setSectionReview({ file: selectedFiles[0], correction: err.correction });
+      }
       setErrorMsg(
         err instanceof Error
           ? err.message
@@ -167,6 +175,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const handleClose = () => {
     if (isParsing) return;
+    setSectionReview(null);
     setErrorMsg(null);
     setResultSummary(null);
     setSelectedFiles([]);
@@ -379,7 +388,18 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           {errorMsg && (
             <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-red-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              <span>{errorMsg}</span>
+              <div className="min-w-0">
+                <p>{errorMsg}</p>
+                {sectionReview && selectedFiles.length === 1 && selectedFiles[0] === sectionReview.file && (
+                  <button
+                    type="button"
+                    className="deneme-button mt-2 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-red-100"
+                    onClick={() => void handleParseAll(sectionReview)}
+                  >
+                    {sectionReview.correction.from} → {sectionReview.correction.to} olarak düzelt ve yükle
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -416,7 +436,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleParseAll}
+              onClick={() => void handleParseAll()}
               disabled={selectedFiles.length === 0 || isParsing}
               className="deneme-button rounded-lg bg-blue-700 px-3 py-2 text-sm sm:px-4 font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
