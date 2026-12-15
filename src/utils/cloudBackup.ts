@@ -1,3 +1,4 @@
+import { LOWER_GRADES, gradeChunks, gradesFromChunks, validateLowerGrades } from '../standalone/lowerGradeArchives';
 import { boundedCloudReads } from './boundedCloudReads';
 import { hasReportedLgsScore } from './analytics';
 import type { BranchExam } from './branchHistory';
@@ -497,11 +498,19 @@ function mergePreservingRecords(preferred: ExamArchiveState, fallback: ExamArchi
 }
 export function mergeLocalAndCloudArchives(local: ExamArchiveState, cloud: ExamArchiveState): { merged: ExamArchiveState; localHadUniqueData: boolean } {
   const merged = mergePreservingRecords(local, cloud);
+  if (local.lowerGrades || cloud.lowerGrades) {
+    merged.lowerGrades = { ...cloud.lowerGrades, ...local.lowerGrades };
+    for (const grade of LOWER_GRADES) {
+      const a = local.lowerGrades?.[grade];
+      const b = cloud.lowerGrades?.[grade];
+      if (a && b) merged.lowerGrades[grade] = mergePreservingRecords(a, b);
+    }
+  }
   return { merged, localHadUniqueData: merged.exams.length > cloud.exams.length || merged.students.length > cloud.students.length || merged.students.some(st => st.exams.length > (cloud.students.find(c => c.id === st.id)?.exams.length ?? 0)) };
 }
 
 /** Manual exact shared snapshot. The root and all changed records commit atomically. */
-type SnapshotGroup = 'exams' | 'students' | 'branches';
+type SnapshotGroup = 'exams' | 'students' | 'branches' | 'gradeBackups';
 const SNAPSHOT_GROUPS: SnapshotGroup[] = ['exams', 'students', 'branches'];
 
 function snapshotFingerprint(value: unknown): string {
@@ -571,6 +580,7 @@ export async function readSharedBackupVersion(uid: string, version: SharedBackup
   if (!Array.isArray(parsed.archive?.exams) || !Array.isArray(parsed.archive?.students) ||
       parsed.archive.exams.length !== meta.examCount || parsed.archive.students.length !== meta.studentCount ||
       !Array.isArray(parsed.branches) || parsed.branches.length !== meta.branchCount) throw new Error('Yedek sürümü doğrulanamadı.');
+  if (Object.hasOwn(parsed.archive, 'lowerGrades')) parsed.archive.lowerGrades = validateLowerGrades(parsed.archive.lowerGrades);
   return { archive: parsed.archive, branches: readBranchBackup(parsed.branches) };
 }
 
@@ -585,10 +595,18 @@ async function readSharedDocuments(uid: string) {
   verify(uid);
   const root = doc(sharedDb, 'denemeArchives', SHARED);
   const before = await getDocFromServer(root);
-  const groups = await Promise.all(SNAPSHOT_GROUPS.map(async group => ({
-    group,
-    snapshot: await getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, group)),
-  })));
+  const [groups, gradeSnapshot] = await Promise.all([
+    Promise.all(SNAPSHOT_GROUPS.map(async group => ({
+      group,
+      snapshot: await getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, group)),
+    }))),
+    getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, 'gradeBackups')).catch((error: unknown) => {
+      // Existing LGS/branş backup still works before the additive rule is published.
+      if ((error as {code?: string})?.code === 'permission-denied') return null;
+      throw error;
+    }),
+  ]);
+  if (gradeSnapshot) groups.push({ group: 'gradeBackups', snapshot: gradeSnapshot });
   const after = await getDocFromServer(root);
   verify(uid);
   if (before.exists() !== after.exists() ||
@@ -622,7 +640,9 @@ export async function readSharedSnapshot(uid: string): Promise<{
   }
   const stamp = before.data()?.lastBackupAt;
   return { exists: before.exists() || exams.length > 0 || students.length > 0 || branches.length > 0,
-    archive: { exams: exams.sort((a,b) => a.examOrder-b.examOrder), students }, branches,
+    archive: { exams: exams.sort((a,b) => a.examOrder-b.examOrder), students, lowerGrades: gradesFromChunks(
+      groups.find(g => g.group === 'gradeBackups')?.snapshot.docs.map(item => ({ id: item.id, data: item.data() })) ?? []
+    ) }, branches,
     lastBackupAt: stamp instanceof Timestamp ? stamp.toDate() : null, revision: cloudRevision(before.data()) };
 }
 
@@ -632,13 +652,22 @@ export async function replaceSharedSnapshot(
   expectedRevision?: string | null,
 ): Promise<{ timestamp: Date; branches: BranchExam[]; revision: string } | null> {
   verify(uid);
+  const { root, before, groups } = await readSharedDocuments(uid);
+  // A backup made on a device with only lower grades cannot erase the shared LGS archive.
+  if (!archive.exams.length && !archive.students.length && Object.keys(archive.lowerGrades ?? {}).length) {
+    archive = {
+      ...archive,
+      exams: groups.find(group => group.group === 'exams')!.snapshot.docs.map(item => snapshotPayload(item.data()) as unknown as ExamMeta),
+      students: groups.find(group => group.group === 'students')!.snapshot.docs.map(item => snapshotPayload(item.data()) as unknown as StudentProfile),
+    };
+    if (!branchExams?.length) branchExams = undefined;
+  }
   const exams = archive.exams.filter(exam => !exam.isSample && !exam.id.startsWith('bilge-ornek-'));
   const allIds = new Set(archive.exams.map(exam => exam.id));
   const examIds = new Map(exams.map(exam => [exam.id, sanitizeFirestoreId(exam.id, 'exam')]));
   if (allIds.size !== archive.exams.length || new Set(examIds.values()).size !== exams.length) {
     throw new Error('Yerel arşivde yinelenen deneme kimliği var. Bulut değiştirilmedi.');
   }
-  const { root, before, groups } = await readSharedDocuments(uid);
   const oldRevision = cloudRevision(before.data());
   // undefined is reserved for deliberate JSON/history replacement; normal backup must know its baseline.
   if (expectedRevision !== undefined && expectedRevision !== oldRevision) {
@@ -649,7 +678,15 @@ export async function replaceSharedSnapshot(
   const branches = branchExams === undefined
     ? readBranchBackup(groups.find(group => group.group === 'branches')!.snapshot.docs.map(item => item.data().exam))
     : readBranchBackup(branchExams);
-  if (!exams.length && !branches.length) throw new Error('Boş arşiv buluta yazılmaz. Yanlışlıkla tüm okul arşivinin silinmesi engellendi.');
+  const gradeGroup = groups.find(g => g.group === 'gradeBackups');
+  const oldGrades = gradesFromChunks(gradeGroup?.snapshot.docs.map(item => ({ id: item.id, data: item.data() })) ?? []);
+  const incomingGrades = archive.lowerGrades === undefined ? {} : validateLowerGrades(archive.lowerGrades);
+  if (!gradeGroup && Object.keys(incomingGrades).length) {
+    throw new Error('Ara sınıf bulut izni henüz etkin değil. Hiçbir bulut kaydı değiştirilmedi; dosya yedeğinizi indirin.');
+  }
+  const nextGrades = { ...oldGrades, ...incomingGrades };
+  const lowerCount = Object.values(nextGrades).reduce((count, grade) => count + grade.exams.length, 0);
+  if (!exams.length && !branches.length && !lowerCount) throw new Error('Boş arşiv buluta yazılmaz. Yanlışlıkla tüm okul arşivinin silinmesi engellendi.');
   const students = archive.students.flatMap(student => {
     if (student.exams.some(record => !allIds.has(record.examId))) {
       throw new Error('Yerel arşivde bağlı denemesi bulunmayan sonuç var. Bulut değiştirilmedi.');
@@ -671,10 +708,11 @@ export async function replaceSharedSnapshot(
   for (const exam of exams) add('exams', examIds.get(exam.id)!, { ...exam });
   for (const student of students) add('students', student.id, { ...student });
   for (const exam of branches) add('branches', sanitizeFirestoreId(exam.id, 'branch'), { exam });
+  for (const chunk of gradeChunks(nextGrades)) add('gradeBackups', chunk.id, { ...chunk });
   type CurrentDoc = (typeof groups)[number]['snapshot']['docs'][number];
   const existing = new Map<string, CurrentDoc>();
-  const counts = { exams: 0, students: 0, branches: 0 };
-  const removed = { exams: 0, students: 0, branches: 0 };
+  const counts = { exams: 0, students: 0, branches: 0, gradeBackups: 0 };
+  const removed = { exams: 0, students: 0, branches: 0, gradeBackups: 0 };
   for (const { group, snapshot } of groups) for (const item of snapshot.docs) {
     if (item.data().ownerId !== SHARED || item.data().id !== item.id) {
       throw new Error('Ortak arşivde kimliği doğrulanamayan kayıt var. Bulut değiştirilmedi.');
@@ -694,10 +732,11 @@ export async function replaceSharedSnapshot(
   const previousArchive: ExamArchiveState = {
     exams: groups.find(g => g.group === 'exams')!.snapshot.docs.map(d => snapshotPayload(d.data()) as unknown as ExamMeta),
     students: groups.find(g => g.group === 'students')!.snapshot.docs.map(d => snapshotPayload(d.data()) as unknown as StudentProfile),
+    lowerGrades: oldGrades,
   };
   const previousBranches = readBranchBackup(groups.find(g => g.group === 'branches')!.snapshot.docs.map(d => d.data().exam));
   let history: { slot: string; meta: SharedBackupVersion; chunks: string[]; oldCount: number; oldRevision: string | null } | null = null;
-  if (oldRevision && (counts.exams || counts.students || counts.branches) && (changes.length || deletions.length)) {
+  if (oldRevision && (counts.exams || counts.students || counts.branches || counts.gradeBackups) && (changes.length || deletions.length)) {
     const versions = await listSharedBackupVersions(uid);
     const slot = HISTORY_SLOTS.find(key => !versions.some(v => v.slot === key)) ?? versions[versions.length - 1].slot;
     const previous = versions.find(v => v.slot === slot);
@@ -729,9 +768,10 @@ export async function replaceSharedSnapshot(
     'ORTAK BULUT ARŞİVİNİ GÜNCELLE',
     'Bulut: ' + counts.exams + ' LGS, ' + counts.students + ' öğrenci, ' + counts.branches + ' branş denemesi.',
     'Cihaz: ' + exams.length + ' LGS, ' + students.length + ' öğrenci, ' + branches.length + ' branş denemesi.',
+    ...(lowerCount || counts.gradeBackups ? ['Yeni ara sınıf yedeği: ' + lowerCount + ' deneme (5–7. sınıflar ayrı saklanır).'] : []),
     'Buluttan kaldırılacak belgeler: ' + removed.exams + ' LGS, ' + removed.students + ' öğrenci, ' + removed.branches + ' branş.',
     'Son bulut kaydı: ' + lastText + ' — ' + String(before.data()?.displayName ?? 'Öğretmen'),
-    ...(deletions.length ? ['Kaldırılacak denemeler: ' + deletions.filter(([key]) => !key.startsWith('students/')).map(([key, item]) => String(item.data().name ?? item.data().exam?.name ?? key)).join(', ')] : []),
+    ...(deletions.length ? ['Kaldırılacak denemeler: ' + deletions.filter(([key]) => !key.startsWith('students/') && !key.startsWith('gradeBackups/')).map(([key, item]) => String(item.data().name ?? item.data().exam?.name ?? key)).join(', ')] : []),
     ...(history ? ['Önceki ortak sürüm geçmişte saklanacak.'] : []),
     ...(branchExams === undefined ? ['JSON dosyasında branş bölümü yok. Mevcut ortak branş kayıtları korunacak.'] : []),
     'Cihazdaki güncel sonuçlar ve düzenlemeler bulutun yerini alacak. Diğer öğretmenler de bu sürümü görecek. Yerelde bulunmayan sonuçlar kaldırılacak. Devam edilsin mi?'

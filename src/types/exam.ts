@@ -116,9 +116,13 @@ export interface ExamMeta {
   generalSubjectNets?: Partial<Record<SubjectKey, number>>;
 }
 
+export type LowerGrade = 5 | 6 | 7;
+export type LowerGradeArchives = Partial<Record<LowerGrade, { exams: ExamMeta[]; students: StudentProfile[] }>>;
+
 export interface ExamArchiveState {
   exams: ExamMeta[];
   students: StudentProfile[];
+  lowerGrades?: LowerGradeArchives;
 }
 
 export interface ParsedExamBundle {

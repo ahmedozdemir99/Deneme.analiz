@@ -35,6 +35,7 @@ interface ExamArchiveViewProps {
   onRenameExam: (examId: string, newName: string) => void;
   onApplySessionCorrection?: (state: ExamArchiveState) => void;
   onImportJson: (state: ExamArchiveState, branches?: BranchExam[]) => Promise<void>;
+  onRestoreJsonLocal?: (state: ExamArchiveState, branches?: BranchExam[]) => void;
 }
 
 export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
@@ -45,6 +46,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   onDeleteExam,
   onRenameExam,
   onImportJson,
+  onRestoreJsonLocal,
   onApplySessionCorrection,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -52,6 +54,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
+  const jsonMode = useRef<'cloud' | 'device'>('cloud');
 
   const partialCounts = React.useMemo(() => {
     const result = new Map<string, number>();
@@ -75,7 +78,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `lgs_deneme_arsivi_yedek_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `deneme_tum_siniflar_yedek_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -87,7 +90,8 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       const text = await file.text();
       const parsed = readArchiveJson(text);
       setImportError(null);
-      await onImportJson(parsed.state, parsed.branchExams);
+      if (jsonMode.current === 'device' && onRestoreJsonLocal) onRestoreJsonLocal(parsed.state, parsed.branchExams);
+      else await onImportJson(parsed.state, parsed.branchExams);
     } catch {
       setImportError('JSON yedek dosyası okunamadı. Lütfen geçerli bir arşiv yedeği seçin.');
     } finally {
@@ -162,7 +166,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           <button
             type="button"
             onClick={handleExportBackup}
-            disabled={state.exams.length === 0 && readBranchExams().length === 0}
+            disabled={state.exams.length === 0 && readBranchExams().length === 0 && !Object.values(archive.lowerGrades ?? {}).some(grade => grade.exams.length > 0)}
             className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
@@ -170,13 +174,19 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => jsonInputRef.current?.click()}
+            onClick={() => { jsonMode.current = 'cloud'; jsonInputRef.current?.click(); }}
             disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
             className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Upload className="h-3.5 w-3.5" />
             JSON Yükle ve Buluta Kaydet
           </button>
+          {onRestoreJsonLocal && <button type="button"
+            onClick={() => { jsonMode.current = 'device'; jsonInputRef.current?.click(); }}
+            disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40">
+            <Upload className="h-3.5 w-3.5" /> JSON’u Cihaza Geri Yükle
+          </button>}
           <input
             ref={jsonInputRef}
             type="file"

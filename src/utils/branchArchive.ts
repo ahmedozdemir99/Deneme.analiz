@@ -1,3 +1,4 @@
+import { validateLowerGrades } from '../standalone/lowerGradeArchives';
 import { validateLgsBackup } from './lgsBackupValidation';
 import { SUBJECT_MAP, type ExamArchiveState } from '../types/exam';
 import { examRosterKey, normalizeTurkish } from './examLabels';
@@ -104,6 +105,7 @@ export function readArchiveJson(source: string) {
   }
   const branchExams = Object.hasOwn(raw, 'branchExams') ? readBranchBackup(raw.branchExams) : undefined;
   const state = validateLgsBackup({ exams: raw.exams, students: raw.students });
+  if (Object.hasOwn(raw, 'lowerGrades')) state.lowerGrades = validateLowerGrades(raw.lowerGrades);
   return { state, branchExams };
 }
 

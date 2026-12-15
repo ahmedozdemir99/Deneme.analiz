@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { lowerGradeClass, requireLowerGradeBundle, type LowerGrade } from '../standalone/lowerGradeImport';
 import {
   ExamArchiveState,
   ExamMeta,
@@ -52,8 +53,17 @@ function makeSubjectScore(
   d: number | null,
   y: number | null,
   b: number | null,
-  n: number | null
+  n: number | null,
+  lowerGrade?: LowerGrade
 ): SubjectScore {
+  if (lowerGrade) {
+    const dogru = Math.max(0, Math.round(d ?? 0));
+    const yanlis = Math.max(0, Math.round(y ?? 0));
+    const bos = Math.max(0, Math.round(b ?? 0));
+    const soru = dogru + yanlis + bos;
+    const net = round2(n ?? (dogru - yanlis / 3));
+    return { soru, dogru, yanlis, bos, net, basariYuzdesi: soru ? Math.round((net / soru) * 100) : 0 };
+  }
   const soru = SUBJECT_MAP[key].questionCount;
   // Handle Net-only Excel sheets gracefully
   if (d === null && y === null && n !== null) {
@@ -107,7 +117,7 @@ function detectMetricSuffix(norm: string): MetricType | null {
   return null;
 }
 
-function detectExcelColumns(rows: unknown[][]): ColMapping | null {
+function detectExcelColumns(rows: unknown[][], lowerGrade?: LowerGrade): ColMapping | null {
   const maxScan = Math.min(rows.length, 20);
   let bestMapping: ColMapping | null = null;
   let bestScore = -1;
@@ -211,7 +221,7 @@ function detectExcelColumns(rows: unknown[][]): ColMapping | null {
           if (topNorm.startsWith('TOPLAM') || topNorm === 'TOP') {
             activeGroup = 'toplam';
           } else {
-            const subj = matchSubjectLabel(topRaw);
+            const subj = matchSubjectLabel(topRaw, lowerGrade);
             if (subj) activeGroup = subj;
             else if (topNorm.includes('DERECE') || topNorm.includes('SIRA')) activeGroup = null;
           }
@@ -235,7 +245,7 @@ function detectExcelColumns(rows: unknown[][]): ColMapping | null {
         const labelPart = metric
           ? topNorm.replace(/\s+(D|DOGRU|DOG|Y|YANLIS|YAN|B|BOS|N|NET)$/, '').trim()
           : topNorm;
-        const subj = matchSubjectLabel(labelPart);
+        const subj = matchSubjectLabel(labelPart, lowerGrade);
         if (subj) {
           const targetMetric: MetricType = metric ?? 'N';
           if (subjectCols[subj][targetMetric] === undefined) {
@@ -249,7 +259,7 @@ function detectExcelColumns(rows: unknown[][]): ColMapping | null {
       (s) => Object.keys(subjectCols[s.key]).length > 0
     ).length;
 
-    if (matchedSubjects >= 3) {
+    if (lowerGrade ? nameIdx !== -1 && sinifIdx !== -1 && (matchedSubjects > 0 || Object.keys(toplamCols).length > 0 || lgsIdx !== -1) : matchedSubjects >= 3) {
       const score =
         matchedSubjects * 10 +
         (nameIdx !== -1 ? 8 : 0) +
@@ -287,9 +297,11 @@ export async function parseExamExcel(
     customExamName?: string;
     examDate?: string;
     examOrder?: number;
+    lowerGrade?: LowerGrade;
   }
 ): Promise<ParsedExamBundle> {
-  const workbook = XLSX.read(source, { type: 'array' });
+  const lowerGrade = options?.lowerGrade;
+  const workbook = lowerGrade ? readResultsWorkbook(source, fileName) : XLSX.read(source, { type: 'array' });
   if (!workbook.SheetNames.length) {
     throw new Error('Excel dosyasında okunabilir bir sayfa bulunamadı.');
   }
@@ -306,7 +318,7 @@ export async function parseExamExcel(
       defval: '',
       blankrows: false,
     });
-    const m = detectExcelColumns(rows);
+    const m = detectExcelColumns(rows, lowerGrade);
     if (m && (!mapping || m.matchedSubjectCount > mapping.matchedSubjectCount)) {
       mapping = m;
       selectedRows = rows;
@@ -316,6 +328,7 @@ export async function parseExamExcel(
 
   if (!mapping) {
     throw new Error(
+      lowerGrade ? 'Excel dosyasında ad, şube ve sonuç sütunları bulunamadı. Ara sınıflar için örnek şablonu kullanın.' :
       'Excel dosyasında LGS ders sütunları (Türkçe, İnkılap/Tarih, Din, İngilizce, Matematik, Fen) algılanamadı. Örnek Excel şablonunu indirip sütun başlıklarını kontrol edebilirsiniz.'
     );
   }
@@ -340,7 +353,7 @@ export async function parseExamExcel(
     detectedExamName = fileName.replace(/\.(xlsx|xls|csv)$/i, '');
   }
   if (!detectedSchoolName) {
-    detectedSchoolName = detectedSheetTitle && detectedSheetTitle !== 'Sheet1'
+    detectedSchoolName = lowerGrade ? `${lowerGrade}. Sınıf Deneme Arşivi` : detectedSheetTitle && detectedSheetTitle !== 'Sheet1'
       ? `8. Sınıf LGS Okul Arşivi (${detectedSheetTitle})`
       : '8. Sınıf LGS Okul Arşivi';
   }
@@ -390,7 +403,7 @@ export async function parseExamExcel(
       }
       if (mapping.lgsIdx !== -1) {
         const lVal = parseCellNumber(row[mapping.lgsIdx]);
-        if (lVal !== null && lVal > 50 && lVal <= 500) {
+        if (lVal !== null && lVal > (lowerGrade ? 0 : 50) && lVal <= 500) {
           if (isGen) generalAvgLgs = round2(lVal);
           else schoolAvgLgs = round2(lVal);
         }
@@ -423,7 +436,7 @@ export async function parseExamExcel(
     const numaraRaw = mapping.noIdx !== -1 ? String(row[mapping.noIdx] ?? '').trim() : '';
     const numara = numaraRaw.replace(/\D/g, '') || '0';
     const sinifRaw = mapping.sinifIdx !== -1 ? String(row[mapping.sinifIdx] ?? '').trim() : '8-A';
-    const sinif = normalizeClassName(sinifRaw || '8-A');
+    const sinif = lowerGrade ? lowerGradeClass(mapping.sinifIdx === -1 ? '' : sinifRaw, lowerGrade) || '' : normalizeClassName(sinifRaw || '8-A');
 
     // Parse all 6 subjects
     const subjects = {} as Record<SubjectKey, SubjectScore>;
@@ -438,10 +451,10 @@ export async function parseExamExcel(
       if (d !== null || y !== null || b !== null || n !== null) {
         hasAnyNumeric = true;
       }
-      subjects[s.key] = makeSubjectScore(s.key, d, y, b, n);
+      subjects[s.key] = makeSubjectScore(s.key, d, y, b, n, lowerGrade);
     }
 
-    if (!hasAnyNumeric) continue;
+    if (!hasAnyNumeric && (!lowerGrade || ![...Object.values(mapping.toplamCols), mapping.lgsIdx].some(index => index >= 0 && parseCellNumber(row[index]) !== null))) continue;
 
     // Parse Toplam
     const sumD = SUBJECT_LIST.reduce((acc, s) => acc + subjects[s.key].dogru, 0);
@@ -452,26 +465,28 @@ export async function parseExamExcel(
       mapping.toplamCols.D !== undefined ? parseCellNumber(row[mapping.toplamCols.D]) ?? sumD : sumD;
     const tY =
       mapping.toplamCols.Y !== undefined ? parseCellNumber(row[mapping.toplamCols.Y]) ?? sumY : sumY;
+    const lowerBlanks = SUBJECT_LIST.reduce((sum, subject) => sum + subjects[subject.key].bos, 0);
     const tB =
       mapping.toplamCols.B !== undefined
-        ? parseCellNumber(row[mapping.toplamCols.B]) ?? Math.max(0, TOTAL_LGS_QUESTIONS - tD - tY)
-        : Math.max(0, TOTAL_LGS_QUESTIONS - tD - tY);
+        ? parseCellNumber(row[mapping.toplamCols.B]) ?? (lowerGrade ? lowerBlanks : Math.max(0, TOTAL_LGS_QUESTIONS - tD - tY))
+        : lowerGrade ? lowerBlanks : Math.max(0, TOTAL_LGS_QUESTIONS - tD - tY);
     const tN =
       mapping.toplamCols.N !== undefined
         ? parseCellNumber(row[mapping.toplamCols.N]) ?? sumNet
         : sumNet;
 
+    const totalQuestions = lowerGrade ? Math.max(0, tD + tY + tB) : TOTAL_LGS_QUESTIONS;
     const toplam: SubjectScore = {
-      soru: TOTAL_LGS_QUESTIONS,
+      soru: totalQuestions,
       dogru: Math.round(tD),
       yanlis: Math.round(tY),
       bos: Math.max(0, Math.round(tB)),
       net: round2(tN),
-      basariYuzdesi: Math.round((tN / TOTAL_LGS_QUESTIONS) * 100),
+      basariYuzdesi: totalQuestions ? Math.round((tN / totalQuestions) * 100) : 0,
     };
 
     let lgsPuan = mapping.lgsIdx !== -1 ? parseCellNumber(row[mapping.lgsIdx]) ?? 0 : 0;
-    if (lgsPuan <= 0 && toplam.net > 0) {
+    if (!lowerGrade && lgsPuan <= 0 && toplam.net > 0) {
       lgsPuan = round2(Math.min(500, Math.max(100, 190 + toplam.net * 3.45)));
     } else {
       lgsPuan = Math.round(lgsPuan * 1000) / 1000;
@@ -542,8 +557,10 @@ export async function parseExamExcel(
   records.push(...uniqueExcelRecords);
 
   // Compute school averages from parsed students if not provided in benchmark rows
-  const computedAvgLgs =
-    schoolAvgLgs ?? round2(records.reduce((s, r) => s + r.record.lgsPuan, 0) / records.length);
+  const reportedScores = lowerGrade ? records.filter(({ record }) => record.lgsPuan > 0) : records;
+  const computedAvgLgs = schoolAvgLgs ?? (reportedScores.length
+    ? round2(reportedScores.reduce((sum, { record }) => sum + record.lgsPuan, 0) / reportedScores.length)
+    : undefined);
   const computedAvgNet =
     schoolAvgToplamNet ??
     round2(records.reduce((s, r) => s + r.record.toplam.net, 0) / records.length);
@@ -557,7 +574,7 @@ export async function parseExamExcel(
   }
 
   // Fill school/general benchmarks & rank inside school if missing
-  const sortedByLgs = [...records].sort((a, b) => b.record.lgsPuan - a.record.lgsPuan);
+  const sortedByLgs = [...records].sort((a, b) => lowerGrade ? b.record.toplam.net - a.record.toplam.net : b.record.lgsPuan - a.record.lgsPuan);
   sortedByLgs.forEach((r, idx) => {
     if (!r.record.dereceler.okul) {
       r.record.dereceler.okul = idx + 1;
@@ -590,34 +607,35 @@ export async function parseExamExcel(
     generalSubjectNets,
   };
 
-  return { examMeta, records };
+  const bundle = { examMeta, records };
+  if (lowerGrade) requireLowerGradeBundle(bundle, lowerGrade);
+  return bundle;
 }
 
 /**
  * Generates and downloads a clean, ready-to-fill .xlsx template for teachers.
  */
-export function downloadExcelTemplate(): void {
+export function downloadExcelTemplate(): void { downloadGradeExcelTemplate(); }
+
+export function downloadGradeExcelTemplate(lowerGrade?: LowerGrade): void {
   const headers = [
     'Öğrenci No',
     'Adı Soyadı',
     'Sınıf',
     ...SUBJECT_LIST.flatMap((s) => [
-      `${s.label} D`,
-      `${s.label} Y`,
-      `${s.label} B`,
-      `${s.label} Net`,
+      ...['D', 'Y', 'B', 'Net'].map(metric => `${lowerGrade && s.key === 'tarih' ? 'Sosyal Bilgiler' : s.label} ${metric}`),
     ]),
     'Toplam D',
     'Toplam Y',
     'Toplam B',
     'Toplam Net',
-    'LGS Puanı',
+    lowerGrade ? 'Puan' : 'LGS Puanı',
   ];
 
   const exampleRow = [
     571,
     'ÖRNEK ÖĞRENCİ',
-    '8-A',
+    `${lowerGrade ?? 8}-A`,
     18, 2, 0, 17.33,
     9, 1, 0, 8.67,
     8, 2, 0, 7.33,
@@ -643,7 +661,7 @@ export function downloadExcelTemplate(): void {
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Deneme Sonuçları');
-  XLSX.writeFile(wb, 'LGS_Deneme_Yukleme_Sablonu.xlsx');
+  XLSX.writeFile(wb, lowerGrade ? `${lowerGrade}_Sinif_Deneme_Yukleme_Sablonu.xlsx` : 'LGS_Deneme_Yukleme_Sablonu.xlsx');
 }
 
 /**

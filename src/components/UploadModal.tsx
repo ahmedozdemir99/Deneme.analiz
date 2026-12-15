@@ -10,8 +10,9 @@ import {
   Download,
 } from 'lucide-react';
 import { ExamMeta, ParsedExamBundle } from '../types/exam';
+import type { LowerGrade } from '../standalone/lowerGradeImport';
 import { parseExamPdf } from '../utils/pdfParser';
-import { downloadExcelTemplate, parseExamExcel } from '../utils/excelHandler';
+import { downloadGradeExcelTemplate, parseExamExcel } from '../utils/excelHandler';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ interface UploadModalProps {
     examCount: number;
   };
   nextExamOrder: number;
+  lowerGrade?: LowerGrade;
 }
 
 interface UploadResultSummary {
@@ -56,6 +58,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   onBundlesParsed,
   existingExams,
   nextExamOrder,
+  lowerGrade,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -119,6 +122,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             customExamName: customName,
             examDate,
             examOrder: nextExamOrder + i,
+            lowerGrade,
           });
           bundles.push(bundle);
           setProgressPct(Math.round(((i + 1) / selectedFiles.length) * 100));
@@ -128,6 +132,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             customExamName: customName,
             examDate,
             examOrder: nextExamOrder + i,
+            lowerGrade,
             onProgress: (cur, total) => {
               const fileBase = (i / selectedFiles.length) * 100;
               const fileSpan = (1 / selectedFiles.length) * 100;
@@ -181,7 +186,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         <div className="flex shrink-0 items-start justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4">
           <div>
             <h2 id="upload-modal-title" className="text-base sm:text-lg font-bold text-slate-900">
-              Toplu Deneme Sonuç Dosyası Yükle (PDF / Excel)
+              {lowerGrade ? `${lowerGrade}. Sınıf Deneme Yükle (PDF / Excel)` : 'Toplu Deneme Sonuç Dosyası Yükle (PDF / Excel)'}
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
               PDF veya Excel (.xlsx, .xls, .csv) dosyalarını yükleyin; öğrenciler otomatik eşleştirilir.
@@ -247,7 +252,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             </span>
             <button
               type="button"
-              onClick={downloadExcelTemplate}
+              onClick={() => downloadGradeExcelTemplate(lowerGrade)}
               className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
             >
               <Download className="h-3.5 w-3.5" />

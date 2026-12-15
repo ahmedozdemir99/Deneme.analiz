@@ -252,7 +252,9 @@ export function useCloudBackup(
         const original = archiveRef.current;
         const localBranches = readBranchExams();
         let source = imported?.archive ?? original;
-        let branches = imported ? imported.branches : localBranches;
+        const gradeOnlyFile = !!imported && !imported.archive.exams.length && !imported.archive.students.length &&
+          Object.keys(imported.archive.lowerGrades ?? {}).length > 0;
+        let branches = imported ? (gradeOnlyFile && !imported.branches?.length ? undefined : imported.branches) : localBranches;
         let expected = imported ? undefined : (baseline.current?.revision ?? null);
         let reconciled = false;
         if (!imported) {
@@ -292,11 +294,12 @@ export function useCloudBackup(
         if (!saved) { setSyncStatus('idle'); return false; }
         let copies: ReturnType<typeof writeLocalBackupCopies> | undefined;
         if (imported || (reconciled && archiveRef.current === original && JSON.stringify(readBranchExams()) === JSON.stringify(localBranches))) {
-          archiveRef.current = source;
+          const localResult = gradeOnlyFile ? { ...source, exams: original.exams, students: original.students } : source;
           copies = writeLocalBackupCopies(
-            () => { updateBranchExams(() => saved.branches); },
-            () => onReplaceArchive(source),
+            () => { updateBranchExams(() => gradeOnlyFile && !branches ? localBranches : saved.branches); },
+            () => onReplaceArchive(localResult),
           );
+          if (copies.lgsSaved) archiveRef.current = localResult;
           if (imported || !copies.branchesSaved || !copies.lgsSaved) onNotify?.(cloudArchiveReceipt('upload', copies));
         }
         if (archiveRef.current === source) pendingExamIdsRef.current.clear();
@@ -344,19 +347,20 @@ export function useCloudBackup(
       if (cloud.exists) {
         const local = archiveRef.current;
         if ((local.exams.length || local.students.length || readBranchExams().length) &&
-            !window.confirm('Cihazdaki LGS ve branş arşivi, son ortak bulut yedeğiyle değiştirilecek. Yerel değişiklikler varsa önce JSON yedeği alın. Devam edilsin mi?')) {
+            !window.confirm('Cihazdaki arşiv, son ortak bulut yedeğiyle değiştirilecek. Yedekte olmayan ara sınıflar korunacak. Yerel değişiklikler varsa önce JSON yedeği alın. Devam edilsin mi?')) {
           setSyncStatus('idle');
           return false;
         }
-        archiveRef.current = cloud.archive;
+        const restored = { ...cloud.archive, lowerGrades: { ...local.lowerGrades, ...cloud.archive.lowerGrades } };
         const copies = writeLocalBackupCopies(
           () => { updateBranchExams(() => cloud.branches); },
-          () => onReplaceArchive(cloud.archive),
+          () => onReplaceArchive(restored),
         );
         if (baseline.current) {
           baseline.current.revision = revisionForLocalCopies(cloud.revision, copies);
           writeBaseline(baseline.current.key, baseline.current.revision);
         }
+        if (copies.lgsSaved) archiveRef.current = restored;
         pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         if (restore) {

@@ -1,3 +1,4 @@
+import { lowerGradeClass, requireLowerGradeBundle, type LowerGrade } from '../standalone/lowerGradeImport';
 import { combineNumberedPdfSessions } from './splitSessions';
 import { branchColumn, branchQuestionColumn, buildBranchResults, readBranchItems, validBranchColumns, type BranchTableColumn, type BranchItems, type BranchOptions, type BranchSourceRow } from './branchAnalysis';
 import { matchSubjectLabel as branchMatchSubjectLabel } from './examLabels';
@@ -219,7 +220,7 @@ function clusterLines(tokens: TextToken[], yTolerance = 3.5): LineCluster[] {
   return lines;
 }
 
-export function matchSubjectLabel(raw: string): SubjectKey | null {
+export function matchSubjectLabel(raw: string, lowerGrade?: LowerGrade): SubjectKey | null {
   const norm = normalizeTurkish(raw);
   if (!norm) return null;
   if (
@@ -237,6 +238,7 @@ export function matchSubjectLabel(raw: string): SubjectKey | null {
     norm === 'INK' ||
     norm === 'INKILAP' ||
     norm === 'SOSYAL' ||
+    (lowerGrade !== undefined && /^SOSYAL BILGILER(?: |$)/.test(norm)) ||
     norm.includes('INKILAP') ||
     norm.includes('SOZEL TAR') ||
     norm.includes('T C INK') ||
@@ -364,7 +366,8 @@ interface OkulListMeta {
  */
 function detectDynamicTableLayout(
   lines: LineCluster[],
-  pageWidth: number
+  pageWidth: number,
+  lowerGrade?: LowerGrade
 ): DynamicTableLayout | null {
   // Score all candidate header lines and pick the one with the most distinct subjects (+ toplam + sub-headers)
   let bestScore = -1;
@@ -385,7 +388,7 @@ function detectDynamicTableLayout(
         }
         continue;
       }
-      const subj = matchSubjectLabel(tok.str);
+      const subj = matchSubjectLabel(tok.str, lowerGrade);
       if (subj && !seen.has(subj)) {
         seen.add(subj);
         found.push({ key: subj, x: tok.x, centerX: tok.x + tok.width / 2 });
@@ -549,7 +552,7 @@ function detectDynamicTableLayout(
     noRange,
     nameRange,
     sinifRange,
-    lgsRange: [lgsMinX, lgsMaxX],
+    lgsRange: lowerGrade && !lgsTok ? undefined : [lgsMinX, lgsMaxX],
     rankStartX: rankTok ? rankTok.x - 4 : lgsMaxX,
     pageWidth,
   };
@@ -560,10 +563,11 @@ function parseTabularListPage(
   pageWidth: number,
   meta: OkulListMeta,
   rowsOut: OkulListRow[],
-  inheritedLayout: DynamicTableLayout | null
+  inheritedLayout: DynamicTableLayout | null,
+  lowerGrade?: LowerGrade
 ): DynamicTableLayout | null {
   const lines = clusterLines(tokens, 3.2);
-  const layout = detectDynamicTableLayout(lines, pageWidth) ?? inheritedLayout;
+  const layout = detectDynamicTableLayout(lines, pageWidth, lowerGrade) ?? inheritedLayout;
   if (!layout) return null;
 
   // Extract top header metadata if present (e.g., TRABZON / ARAKLI / OKUL / SINAV ADI)
@@ -671,7 +675,10 @@ function parseTabularListPage(
     if (leftToks.length === 0) continue;
 
     // Class token anywhere in left section matching e.g. 8-A, 8/B, 8C, 8-XX
-    const sinifTok = leftToks.find((t) => /^\d{1,2}[./\-]?[A-ZÇĞİÖŞÜ0-9]{1,3}$/i.test(t.str.trim()));
+    const sinifTok = lowerGrade
+      ? leftToks.find(t => /^\d{1,2}[./\-]?[A-ZÇĞİÖŞÜ]{1,3}$/iu.test(t.str.trim()))
+        ?? leftToks.find(t => layout.sinifRange && t.x >= layout.sinifRange[0] && /^[A-ZÇĞİÖŞÜ]$/iu.test(t.str.trim()))
+      : leftToks.find((t) => /^\d{1,2}[./\-]?[A-ZÇĞİÖŞÜ0-9]{1,3}$/i.test(t.str.trim()));
 
     // Number tokens (sira and/or student no)
     const intLeftToks = leftToks.filter(
@@ -806,7 +813,9 @@ function parseTabularListPage(
 
     // Distinguish Total Net (<= 90) vs LGS Score (typically 100..500)
     const lgsRange = layout.lgsRange;
-    const lgsCandidate = decimals.find(d => d.val >= 100 && d.val <= 500) ?? (lgsRange
+    const lgsCandidate = lowerGrade
+      ? (lgsRange ? [...decimals, ...ints].filter(d => d.x >= lgsRange[0] && d.x <= lgsRange[1] && d.val >= 0).sort((a, b) => a.x - b.x)[0] : undefined)
+      : decimals.find(d => d.val >= 100 && d.val <= 500) ?? (lgsRange
       ? ints.find(d => d.x >= lgsRange[0] && d.x <= lgsRange[1] && d.val >= 100 && d.val <= 500)
       : undefined);
     const netCandidate = decimals.find((d) => d !== lgsCandidate && d.val >= -30 && d.val <= 90);
@@ -844,7 +853,7 @@ function parseTabularListPage(
     rowsOut.push({
       numara: noVal,
       name,
-      sinif: sinifTok ? normalizeClassName(sinifTok.str) : '8-A',
+      sinif: lowerGrade ? lowerGradeClass(sinifTok?.str ?? '', lowerGrade) || '' : sinifTok ? normalizeClassName(sinifTok.str) : '8-A',
       subjects,
       toplam,
       lgsPuan,
@@ -924,7 +933,7 @@ function parseAkbimPage(tokens: TextToken[]): ParsedSonucBelgesi | null {
   return {examName:id[3].trim(),schoolName:rows[0].replace(/SINAV SONUÇ BELGESİ/i,'').trim(),location:'',numara:number[1],name:id[2].trim(),sinif:normalizeClassName(id[1]),lgsPuan:parseTrNumber(score[1])!,dereceler,katilimlar,subjects,toplam:createTotalScore(subjects,{soru:qs[6],dogru:ds[6],yanlis:ys[6],net:ns[6],kurumOrt:school[6],genelOrt:general[6]}),kazanimlar};
 }
 
-function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSonucBelgesi | null {
+function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number, lowerGrade?: LowerGrade): ParsedSonucBelgesi | null {
   // Detect whether page is two-column (left score card + right DERSLERE GÖRE ANALİZ / KAZANIM)
   const rightAnalysisMarker = tokens.find(
     (t) =>
@@ -946,7 +955,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
     tokens.filter((t) => t.y > 740),
     4
   );
-  let examName = 'LGS Deneme Sınavı';
+  let examName = lowerGrade ? `${lowerGrade}. Sınıf Deneme Sınavı` : 'LGS Deneme Sınavı';
   const examNameTok = tokens.find(
     (t) =>
       t.y >= 785 &&
@@ -992,7 +1001,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
   // Dynamically locate Student Identity (Öğrenci / Adı Soyadı, Numara, Sınıf)
   let name = '';
   let numara = '0';
-  let sinif = '8-A';
+  let sinif = lowerGrade ? '' : '8-A';
 
   const identityHeaderIdx = leftLines.findIndex((l) =>
     l.tokens.some((t) => /^(OGRENCI|ADI SOYADI|AD SOYAD)$/i.test(normalizeTurkish(t.str)))
@@ -1019,7 +1028,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
 
       name = nameToks.map((t) => t.str).join(' ').replace(/\s+/g, ' ').trim();
       if (noTok) numara = noTok.str.trim();
-      if (sinifTok) sinif = normalizeClassName(sinifTok.str);
+      if (sinifTok) sinif = lowerGrade ? lowerGradeClass(sinifTok.str, lowerGrade) : normalizeClassName(sinifTok.str);
     }
   }
 
@@ -1032,7 +1041,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
       const noMatch = joined.match(/(?:Numara|Öğr\.?\s*No|Okul\s*No)\s*[:\-]\s*(\d+)/i);
       if (noMatch) numara = noMatch[1].trim();
       const clsMatch = joined.match(/(?:Sınıf|Şube)\s*[:\-]\s*(\d{1,2}[./\-]?[A-ZÇĞİÖŞÜ0-9]+)/i);
-      if (clsMatch) sinif = normalizeClassName(clsMatch[1]);
+      if (clsMatch) sinif = lowerGrade ? lowerGradeClass(clsMatch[1], lowerGrade) : normalizeClassName(clsMatch[1]);
     }
   }
 
@@ -1050,9 +1059,9 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
     const label = line.tokens.find(t => /^(LGS|LGS PUANI|PUAN)$/i.test(normalizeTurkish(t.str)));
     if (!label) return [];
     const nums = line.tokens.filter(t => t.x > label.x + label.width).flatMap(splitMergedNumericToken);
-    const scores = nums.filter(t => isDecimalStr(t.str))
+    const scores = nums.filter(t => lowerGrade || isDecimalStr(t.str))
       .map(t => parseTrNumber(t.str))
-      .filter((value): value is number => value !== null && value >= 100 && value <= 500);
+      .filter((value): value is number => value !== null && value >= (lowerGrade ? 0 : 100) && value <= 500);
     return scores.length ? [{ nums, scores, explicit: normalizeTurkish(label.str) !== 'PUAN' }] : [];
   });
   const resultScoreRow = scoreRows.find(row => row.explicit) ?? scoreRows[0];
@@ -1223,7 +1232,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
       break;
     }
 
-    const subjKey = matchSubjectLabel(labelStr);
+    const subjKey = matchSubjectLabel(labelStr, lowerGrade);
     if (subjKey && dogru !== undefined && yanlis !== undefined) {
       reportedSubjects.add(subjKey);
       subjects[subjKey] = createSubjectScore(subjKey, dogru, yanlis, net ?? null, soru ?? null, {
@@ -1254,7 +1263,7 @@ function parseSonucBelgesiPage(tokens: TextToken[], pageWidth: number): ParsedSo
     const hasHeaderCols = line.tokens.some(
       (t) => t.x >= metricThresholdX && /^(B%|%)$/.test(t.str.trim())
     );
-    const maybeSubj = matchSubjectLabel(lineText);
+    const maybeSubj = matchSubjectLabel(lineText, lowerGrade);
     if (
       maybeSubj &&
       (lineText.startsWith('Sözel') ||
@@ -1323,9 +1332,11 @@ export async function parseExamPdf(
     examDate?: string;
     examOrder?: number;
     isSample?: boolean;
+    lowerGrade?: LowerGrade;
     onProgress?: (currentPage: number, totalPages: number) => void;
   }
 ): Promise<ParsedExamBundle> {
+  const lowerGrade = options?.lowerGrade;
   const data = source instanceof Uint8Array ? source : new Uint8Array(source);
   const loadingTask = pdfjsLib.getDocument({ data, useSystemFonts: true });
   const pdfDoc = await loadingTask.promise;
@@ -1378,7 +1389,7 @@ export async function parseExamPdf(
       headerProbe.includes('BIREYSEL KARNE')
     ) {
       activeTabularLayout = null;
-      const parsed = parseAkbimPage(tokens) ?? parseSonucBelgesiPage(tokens, pageWidth);
+      const parsed = parseAkbimPage(tokens) ?? parseSonucBelgesiPage(tokens, pageWidth, lowerGrade);
       if (parsed) sonucPages.push(parsed);
       options?.onProgress?.(pageNum, totalPages);
       continue;
@@ -1401,7 +1412,8 @@ export async function parseExamPdf(
         pageWidth,
         okulListMeta,
         okulListRows,
-        activeTabularLayout
+        activeTabularLayout,
+        lowerGrade
       );
       activeTabularLayout = detected;
       options?.onProgress?.(pageNum, totalPages);
@@ -1415,7 +1427,8 @@ export async function parseExamPdf(
         pageWidth,
         okulListMeta,
         okulListRows,
-        null
+        null,
+        lowerGrade
       );
       if (maybeLayout) {
         activeTabularLayout = maybeLayout;
@@ -1446,7 +1459,7 @@ export async function parseExamPdf(
     fileName.replace(/\.pdf$/i, '');
 
   const detectedSchoolName =
-    okulListMeta.schoolName || sonucPages[0]?.schoolName || '8. Sınıf LGS Okul Arşivi';
+    okulListMeta.schoolName || sonucPages[0]?.schoolName || (lowerGrade ? `${lowerGrade}. Sınıf Deneme Arşivi` : '8. Sınıf LGS Okul Arşivi');
   const detectedLocation = okulListMeta.location || sonucPages[0]?.location || '';
 
   const examId = `exam_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1529,7 +1542,7 @@ export async function parseExamPdf(
         studentKey: buildStudentKey(sp.numara, cleanName, sp.sinif),
         numara: sp.numara,
         name: cleanName,
-        sinif: normalizeClassName(sp.sinif),
+        sinif: lowerGrade ? lowerGradeClass(sp.sinif, lowerGrade) : normalizeClassName(sp.sinif),
         record,
       });
     }
@@ -1566,7 +1579,7 @@ export async function parseExamPdf(
         studentKey: buildStudentKey(row.numara, row.name, row.sinif),
         numara: row.numara,
         name: row.name,
-        sinif: normalizeClassName(row.sinif),
+        sinif: lowerGrade ? lowerGradeClass(row.sinif, lowerGrade) : normalizeClassName(row.sinif),
         record,
       });
     }
@@ -1673,7 +1686,9 @@ export async function parseExamPdf(
     generalSubjectNets: okulListMeta.generalSubjectNets,
   };
 
-  return { examMeta, records };
+  const bundle = { examMeta, records };
+  if (lowerGrade) requireLowerGradeBundle(bundle, lowerGrade);
+  return bundle;
 }
 
 function findBranchTable(lines: LineCluster[], subject: SubjectKey) {

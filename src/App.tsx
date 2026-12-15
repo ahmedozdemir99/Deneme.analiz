@@ -1,5 +1,6 @@
 import { applySessionNumberCorrection, findSessionNumberCorrections } from './utils/splitSessions';
 import type { BranchExam } from './utils/branchHistory';
+import { readBranchExams, updateBranchExams } from './utils/branchArchive';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileUp,
@@ -14,8 +15,9 @@ import {
   Trophy,
   ShieldCheck,
 } from 'lucide-react';
-import { ExamArchiveState, ParsedExamBundle, StudentExamRecord } from './types/exam';
+import { ExamArchiveState, LowerGrade, ParsedExamBundle, StudentExamRecord } from './types/exam';
 import { buildAnalysisState } from './utils/analytics';
+import { applyLocalGrades, LOWER_GRADES, replaceGradeLocally, scopedGrade, writeScopedArchives } from './standalone/lowerGradeArchives';
 import {
   addManualExamToStudent,
   deleteExamFromState,
@@ -42,6 +44,7 @@ const LeaderboardView = React.lazy(() => import('./components/LeaderboardView').
 const TeacherApprovals = React.lazy(() => import('./TeacherApprovals').then(module => ({ default: module.TeacherApprovals })));
 const StudentPortal = React.lazy(() => import('./StudentPortal').then(module => ({ default: module.StudentPortal })));
 const StudentLinkControl = React.lazy(() => import('./StudentPortal').then(module => ({ default: module.StudentLinkControl })));
+const LowerGradesView = React.lazy(() => import('./standalone/LowerGradesView').then(module => ({ default: module.LowerGradesView })));
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
 
 function ScreenLoading() {
@@ -55,8 +58,11 @@ type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses'
 
 export default function App() {
   const [archive, setArchive] = useState<ExamArchiveState>(() => {
-    return loadArchiveState() ?? EMPTY_ARCHIVE_STATE;
+    const state = loadArchiveState() ?? EMPTY_ARCHIVE_STATE;
+    try { return applyLocalGrades(state); } catch { return state; }
   });
+  const [grade, setGrade] = useState<LowerGrade | 8>(8);
+  const [gradeMenuOpen, setGradeMenuOpen] = useState(false);
   const [requestedTab, setActiveTab] = useState<NavTab>('students');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [upload, setUpload] = useState({ loaded: false, open: false });
@@ -69,12 +75,16 @@ export default function App() {
   } | null>(null);
 
   const persistAndSet = useCallback((next: ExamArchiveState) => {
-    setArchive(next);
-    const saved = saveArchiveState(next);
-    if (!saved.ok && saved.error) {
-      setBannerMessage({ type: 'error', text: saved.error });
+    try {
+      const joined = applyLocalGrades(next);
+      const saved = writeScopedArchives(joined, saveArchiveState);
+      if (saved.ok) setArchive(joined);
+      else setBannerMessage({ type: 'error', text: saved.error ?? 'Arşiv kaydedilemedi.' });
+      return saved.ok;
+    } catch {
+      setBannerMessage({ type: 'error', text: 'Cihaz arşivi kaydedilemedi. Mevcut arşiv korunuyor.' });
+      return false;
     }
-    return saved.ok;
   }, []);
 
   const cloud = useCloudBackup(archive, persistAndSet, setBannerMessage);
@@ -116,8 +126,7 @@ export default function App() {
     const newIds = next.exams
       .filter((exam) => !exam.isSample && !previousIds.has(exam.id))
       .map((exam) => exam.id);
-    persistAndSet(next);
-    queueNewExams(next, newIds);
+    if (persistAndSet(next)) queueNewExams(applyLocalGrades(next), newIds);
   }, [archive.exams, persistAndSet, queueNewExams]);
 
   const nextExamOrder = useMemo(() => {
@@ -211,6 +220,47 @@ export default function App() {
     [cloud.user, cloud.backupNow]
   );
 
+  const restoreFileLocally = (incoming: ExamArchiveState, branches?: BranchExam[]) => {
+    if (!window.confirm('JSON yedeğindeki kayıtlar yalnızca bu cihaza geri yüklenecek. Yedekte bulunmayan sınıflar korunacak. Devam edilsin mi?')) return;
+    const gradeOnly = !incoming.exams.length && !incoming.students.length && Object.keys(incoming.lowerGrades ?? {}).length > 0;
+    const previousBranches = readBranchExams();
+    const result = gradeOnly ? { ...incoming, exams: archive.exams, students: archive.students } : incoming;
+    try {
+      if (branches !== undefined && (!gradeOnly || branches.length)) updateBranchExams(() => branches);
+      if (!persistAndSet(result)) {
+        if (branches !== undefined && (!gradeOnly || branches.length)) updateBranchExams(() => previousBranches);
+        return;
+      }
+      setSelectedStudentId(null);
+      setBannerMessage({ type: 'info', text: 'Dosya yedeği cihaza geri yüklendi. Bulutta değişiklik yapılmadı.' });
+    } catch {
+      setBannerMessage({ type: 'error', text: 'Dosya yedeği cihaza yazılamadı.' });
+    }
+  };
+
+  const changeGrade = (next: LowerGrade | 8) => {
+    setGrade(next);
+    setGradeMenuOpen(false);
+    setIsUploadOpen(false);
+    setSelectedStudentId(null);
+    setActiveTab('students');
+  };
+
+  const saveLowerGrade = (next: ExamArchiveState) => {
+    if (grade === 8) return false;
+    try {
+      const previous = applyLocalGrades(archive);
+      const lowerGrades = replaceGradeLocally(previous.lowerGrades ?? {}, grade, next);
+      const nextState = { ...previous, lowerGrades };
+      setArchive(nextState);
+      queueNewExams(nextState, ['lower-grade-' + grade]);
+      return true;
+    } catch (error) {
+      setBannerMessage({ type: 'error', text: error instanceof Error ? error.message : 'Ara sınıf arşivi kaydedilemedi.' });
+      return false;
+    }
+  };
+
   const handleSelectStudent = (studentId: string) => {
     setSelectedStudentId(studentId);
     setActiveTab('students');
@@ -286,8 +336,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              setSelectedStudentId(null);
-              setActiveTab('students');
+              changeGrade(8);
             }}
             className="flex min-w-0 items-center gap-2 text-left sm:gap-2.5"
           >
@@ -305,7 +354,7 @@ export default function App() {
           </button>
 
           {/* Zone 2: Navigation */}
-          <nav className="hidden items-center gap-1 xl:flex" aria-label="Ana menü">
+          {grade === 8 && <nav className="hidden items-center gap-1 xl:flex" aria-label="Ana menü">
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
@@ -327,14 +376,14 @@ export default function App() {
                 </button>
               );
             })}
-          </nav>
+          </nav>}
 
           {/* Zone 3: Actions (Cloud Backup + PWA Install + Primary Upload CTA) */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <CloudBackupControl
               cloud={cloud}
-              examCount={archive.exams.length}
-              studentCount={archive.students.length}
+              examCount={archive.exams.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.exams.length, 0)}
+              studentCount={archive.students.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.students.length, 0)}
             />
             <PWAInstallButton />
             <button type="button"
@@ -344,7 +393,7 @@ export default function App() {
               <span className="hidden sm:inline">Fotoğraftan PDF</span>
               <span className="sr-only">Tara</span>
             </button>
-            <button
+            {grade === 8 && <button
               type="button"
               onClick={() => setIsUploadOpen(true)}
               className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1 sm:gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-2 sm:w-auto sm:px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
@@ -352,12 +401,30 @@ export default function App() {
               <FileUp className="h-4 w-4" />
               <span className="hidden sm:inline">PDF / Excel Yükle</span>
               <span className="sr-only">Yükle</span>
+            </button>}
+          </div>
+        </div>
+
+        <div className="mx-auto max-w-7xl px-3 pb-2 sm:px-6 lg:px-8">
+          <div className="relative inline-block">
+            <button type="button" aria-expanded={gradeMenuOpen} aria-controls="lower-grade-menu"
+              onClick={() => setGradeMenuOpen(open => !open)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800">
+              <GraduationCap className="size-4" aria-hidden="true" /> Ara Sınıflar{grade !== 8 ? ` · ${grade}. Sınıf` : ''} <span aria-hidden="true">▾</span>
             </button>
+            {gradeMenuOpen && <div id="lower-grade-menu" onKeyDown={event => { if (event.key === 'Escape') setGradeMenuOpen(false); }}
+              className="absolute left-0 top-full z-40 mt-1 grid min-w-40 rounded-xl border border-blue-200 bg-white p-1 shadow-lg">
+              {LOWER_GRADES.map(item => <button key={item} type="button" onClick={() => changeGrade(item)}
+                aria-current={grade === item ? 'true' : undefined}
+                className="min-h-10 rounded-lg px-3 text-left text-sm font-semibold text-slate-800 hover:bg-blue-50">{item}. Sınıf</button>)}
+              {grade !== 8 && <button type="button" onClick={() => changeGrade(8)}
+                className="min-h-10 rounded-lg px-3 text-left text-sm font-semibold text-blue-800 hover:bg-blue-50">8. Sınıf · LGS</button>}
+            </div>}
           </div>
         </div>
 
         {/* Mobile navigation row */}
-        <div className={`mx-auto grid max-w-7xl grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 xl:hidden ${canManageAccounts ? 'sm:grid-cols-4' : 'sm:grid-cols-6'}`}>
+        {grade === 8 && <div className={`mx-auto grid max-w-7xl grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 xl:hidden ${canManageAccounts ? 'sm:grid-cols-4' : 'sm:grid-cols-6'}`}>
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -379,7 +446,7 @@ export default function App() {
               </button>
             );
           })}
-        </div>
+        </div>}
       </header>
 
       {/* Main Content Container */}
@@ -406,7 +473,13 @@ export default function App() {
         )}
 
         <React.Suspense fallback={<ScreenLoading />}>
-        {activeTab === 'students' && selectedStudent ? (
+        {grade !== 8 ? (
+          <>
+            <LowerGradesView key={grade} grade={grade} archive={scopedGrade(archive, grade)} onChange={saveLowerGrade} />
+            <button type="button" className="no-print mt-4 min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800"
+              onClick={() => { changeGrade(8); setActiveTab('archive'); }}>Tüm sınıfların yedekleri</button>
+          </>
+        ) : activeTab === 'students' && selectedStudent ? (
           <>
             {canManageAccounts && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} directoryAdminUid={googleUser.uid} />}
             <StudentDetailView
@@ -463,6 +536,7 @@ export default function App() {
               if (persistAndSet(next)) setBannerMessage({ type: 'info', text: 'Kayıtlar cihazda birleştirildi. Ortak arşiv için Buluta Yedekle’yi seçin.' });
             }}
             onImportJson={handleImportJson}
+            onRestoreJsonLocal={restoreFileLocally}
           />
         ) : (
           <SchoolWeaknessView state={analysis} onSelectStudent={handleSelectStudent} />
