@@ -165,6 +165,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               <CloudDownload className="h-3.5 w-3.5" />
               Buluttan Geri Yükle
             </button>
+            <p className="text-[11px] leading-relaxed text-slate-600">Ortak arşiv için, denemeyi yükleyen cihaz önce Buluta Yedekle’yi seçmeli.</p>
 
             <button
               type="button"

@@ -53,7 +53,7 @@ function ScreenLoading() {
   </p>;
 }
 
-type AccountAccess = Awaited<ReturnType<typeof readDenemeAccess>> | { role: 'error' };
+type AccountAccess = Awaited<ReturnType<typeof readDenemeAccess>> | { role: 'error'; message: string };
 type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch' | 'approvals';
 
 export default function App() {
@@ -109,7 +109,16 @@ export default function App() {
     let active = true;
     readDenemeAccess(googleUser).then(
       (result) => { if (active) setAccess({ uid: googleUser.uid, ...result }); },
-      () => { if (active) setAccess({ uid: googleUser.uid, role: 'error' }); },
+      (error: unknown) => {
+        if (!active) return;
+        const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+        const message = code.endsWith('permission-denied')
+          ? 'Bu Google hesabının öğretmen yetkisi okunamadı. Onay verilen Google hesabıyla giriş yaptığınızı kontrol edin.'
+          : code.endsWith('resource-exhausted')
+            ? 'Firebase kullanım sınırına ulaştığı için hesap yetkisi şu an kontrol edilemiyor. Sonra yeniden deneyin.'
+            : 'Hesap yetkisi doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.';
+        setAccess({ uid: googleUser.uid, role: 'error', message });
+      },
     );
     return () => { active = false; };
   }, [googleUser, accessRevision]);
@@ -311,7 +320,8 @@ export default function App() {
       <main className="mx-auto mt-12 max-w-sm space-y-4 rounded-xl border bg-white p-5 text-sm">
         {role === 'error' ? (
           <>
-            <p role="alert">Hesap yetkisi doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.</p>
+            <p role="alert">{access?.role === 'error' ? access.message : 'Hesap yetkisi doğrulanamadı.'}</p>
+            {googleUser.email && <p className="break-all text-xs text-slate-600">Açık Google hesabı: {googleUser.email}</p>}
             <button type="button" onClick={refreshAccess} className="mr-3 min-h-11 rounded-lg border px-3 py-2">Yeniden dene</button>
             <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
           </>

@@ -32,3 +32,12 @@ test('an incomplete device copy cannot be reused as a matching cloud revision', 
   assert.equal(revisionForLocalCopies('rev-123', { branchesSaved: true, lgsSaved: true }), 'rev-123');
   assert.equal(revisionForLocalCopies('rev-123'), 'rev-123');
 });
+
+test('shared restore distinguishes an LGS-only backup from lower-grade results', async () => {
+  const { sharedRestoreReceipt } = await import('./localBackupReceipt');
+  const local = { branchesSaved: true, lgsSaved: true };
+  const exam = { id: 'test', name: 'Örnek', fileName: 'test.pdf', schoolName: '', location: '', examDate: '', uploadedAt: '', examOrder: 1, studentCount: 0 };
+  assert.match(sharedRestoreReceipt(local, {exams:[exam],students:[]}).text, /8. sınıf: 1 deneme.*henüz 5–7. sınıf denemesi yok/);
+  assert.match(sharedRestoreReceipt(local, {exams:[exam],students:[],lowerGrades:{5:{exams:[exam],students:[]}}}).text, /Ara sınıflar \(5\. sınıf: 1\)/);
+  assert.doesNotMatch(sharedRestoreReceipt({branchesSaved:true,lgsSaved:false}, {exams:[],students:[]}).text, /Ara sınıflar/);
+});

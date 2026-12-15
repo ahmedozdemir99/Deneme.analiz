@@ -1,6 +1,6 @@
 import { mergeGradeScopes } from '../standalone/lowerGradeArchives';
 import { RecoveryCopyError, savePreMergeRecoveryCopy } from '../utils/cloudRecoveryCopy';
-import { cloudArchiveReceipt, revisionForLocalCopies, writeLocalBackupCopies } from '../utils/localBackupReceipt';
+import { cloudArchiveReceipt, sharedRestoreReceipt, revisionForLocalCopies, writeLocalBackupCopies } from '../utils/localBackupReceipt';
 import type { BranchExam } from '../utils/branchHistory';
 import { readBranchExams, updateBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -88,6 +88,9 @@ function parseFriendlyError(error: unknown): { code: string | null; message: str
       code: 'resource-exhausted',
       message: 'Firebase bu işlemi kullanım sınırı nedeniyle durdurdu. Yerel arşiv ve önceki bulut yedeği korunur. Kota dolduysa Türkiye saatiyle yaklaşık 10.00 (yaz) veya 11.00 (kış) sonrasında yeniden deneyin.',
     };
+  }
+  if (code === 'permission-denied' || code === 'firestore/permission-denied') {
+    return { code: 'permission-denied', message: 'Bu Google hesabı ortak arşivi açamadı. Öğretmen onayı verilen hesapla giriş yapıldığını kontrol edin. Cihazdaki arşiv değiştirilmedi.' };
   }
   if (raw.startsWith('Ortak arşiv değişmiş')) return { code: 'stale-archive', message: raw };
 
@@ -366,7 +369,7 @@ export function useCloudBackup(
         pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         if (restore) {
-          onNotify?.(cloudArchiveReceipt('restore', copies));
+          onNotify?.(sharedRestoreReceipt(copies, cloud.archive));
         }
       } else if (restore) {
         onNotify?.({ type: 'info', text: 'Bulut hesabınızda henüz kayıtlı yedek bulunmuyor.' });

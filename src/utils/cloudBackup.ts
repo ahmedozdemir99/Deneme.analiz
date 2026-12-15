@@ -607,12 +607,14 @@ async function readSharedDocuments(uid: string) {
       snapshot: await getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, group)),
     }))),
     getDocsFromServer(collection(sharedDb, 'denemeArchives', SHARED, 'gradeBackups')).catch((error: unknown) => {
-      // Existing LGS/branş backup still works before the additive rule is published.
-      if ((error as {code?: string})?.code === 'permission-denied') return null;
+      if ((error as { code?: string })?.code === 'permission-denied') {
+        // A denied grade archive is not an empty archive. Stop before touching any local copy.
+        throw new Error('Bu Google hesabıyla ara sınıf bulut yedeğine erişilemedi. Öğretmen onayı verilen hesapla giriş yaptığınızı kontrol edin. Cihazdaki arşiv değiştirilmedi.');
+      }
       throw error;
     }),
   ]);
-  if (gradeSnapshot) groups.push({ group: 'gradeBackups', snapshot: gradeSnapshot });
+  groups.push({ group: 'gradeBackups', snapshot: gradeSnapshot });
   const after = await getDocFromServer(root);
   verify(uid);
   if (before.exists() !== after.exists() ||

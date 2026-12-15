@@ -55,8 +55,20 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}', '**/eng.traineddata.gz'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/__\/auth\//, /^\/__\/firebase\//],
+          // Use the latest static shell online, and the precached shell offline.
+          // Do not route or cache any Firebase requests.
+          directoryIndex: '__network_navigation__',
+          navigateFallbackDenylist: [/./],
           runtimeCaching: [
+            {
+              urlPattern: ({ request, sameOrigin, url }) =>
+                request.mode === 'navigate' && sameOrigin && url.pathname === '/',
+              handler: 'NetworkOnly',
+              options: {
+                fetchOptions: { cache: 'no-store' },
+                precacheFallback: { fallbackURL: 'index.html' },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

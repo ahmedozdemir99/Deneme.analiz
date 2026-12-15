@@ -1,3 +1,5 @@
+import type { ExamArchiveState, LowerGrade } from '../types/exam';
+
 export function writeLocalBackupCopies(writeBranches: () => void, writeLgs: () => boolean) {
   let branchesSaved = false;
   let lgsSaved = false;
@@ -26,5 +28,21 @@ export function cloudArchiveReceipt(direction: 'upload' | 'restore', local: Loca
   return {
     type: 'info',
     text: direction === 'upload' ? 'Yedek ortak buluta ve bu cihaza kaydedildi.' : 'Bulut yedeği bu cihaza geri yüklendi.',
+  };
+}
+
+export function sharedRestoreReceipt(local: LocalCopies, cloud: ExamArchiveState) {
+  const base = cloudArchiveReceipt('restore', local);
+  if (base.type === 'error') return base;
+  const grades: LowerGrade[] = [5, 6, 7];
+  const summary = grades.flatMap(grade => {
+    const exams = cloud.lowerGrades?.[grade]?.exams.length ?? 0;
+    return exams ? [grade + '. sınıf: ' + exams] : [];
+  });
+  return {
+    ...base,
+    text: base.text + ' 8. sınıf: ' + cloud.exams.length + ' deneme. ' +
+      (summary.length ? 'Ara sınıflar (' + summary.join(', ') + ').'
+        : 'Ortak bulutta henüz 5–7. sınıf denemesi yok. Denemenin yüklendiği cihazdan Buluta Yedekle seçilmeli.'),
   };
 }
