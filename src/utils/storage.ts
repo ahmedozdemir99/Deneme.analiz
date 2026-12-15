@@ -1,3 +1,4 @@
+import { LGS_ARCHIVE_KEY, persistArchiveJsonValues, readArchiveJsonValue } from './deviceArchiveStorage';
 import {
   ExamArchiveState,
   ExamMeta,
@@ -10,7 +11,6 @@ import {
 import { buildStudentKey, normalizeClassName, normalizeTurkish } from './examLabels';
 import { hasReportedLgsScore, isAttendedExamRecord } from './analytics';
 
-const STORAGE_KEY = 'lgs_deneme_arsivi_v1';
 
 export const EMPTY_ARCHIVE_STATE: ExamArchiveState = {
   exams: [],
@@ -314,7 +314,7 @@ export function deduplicateArchiveState(state: ExamArchiveState): {
 
 export function loadArchiveState(): ExamArchiveState | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = readArchiveJsonValue(LGS_ARCHIVE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ExamArchiveState;
     if (!parsed || !Array.isArray(parsed.exams) || !Array.isArray(parsed.students)) {
@@ -328,7 +328,7 @@ export function loadArchiveState(): ExamArchiveState | null {
 
 export function saveArchiveState(state: ExamArchiveState): { ok: boolean; error?: string } {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    persistArchiveJsonValues([[LGS_ARCHIVE_KEY, JSON.stringify(state)]]);
     return { ok: true };
   } catch {
     return {
@@ -340,7 +340,7 @@ export function saveArchiveState(state: ExamArchiveState): { ok: boolean; error?
 
 export function clearArchiveState(): void {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LGS_ARCHIVE_KEY);
   } catch {
     // ignore
   }

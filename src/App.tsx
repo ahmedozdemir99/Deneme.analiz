@@ -1,6 +1,5 @@
 import { applySessionNumberCorrection, findSessionNumberCorrections } from './utils/splitSessions';
 import type { BranchExam } from './utils/branchHistory';
-import { readBranchExams, updateBranchExams } from './utils/branchArchive';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileUp,
@@ -25,7 +24,6 @@ import {
   loadArchiveState,
   mergeExamBundle,
   renameExamInState,
-  saveArchiveState,
 } from './utils/storage';
 import { StudentCardsView } from './components/StudentCardsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -74,13 +72,12 @@ export default function App() {
     text: string;
   } | null>(null);
 
-  const persistAndSet = useCallback((next: ExamArchiveState) => {
+  const persistAndSet = useCallback((next: ExamArchiveState, branches?: BranchExam[]) => {
     try {
       const joined = applyLocalGrades(next);
-      const saved = writeScopedArchives(joined, saveArchiveState);
-      if (saved.ok) setArchive(joined);
-      else setBannerMessage({ type: 'error', text: saved.error ?? 'Arşiv kaydedilemedi.' });
-      return saved.ok;
+      writeScopedArchives(joined, branches);
+      setArchive(joined);
+      return true;
     } catch {
       setBannerMessage({ type: 'error', text: 'Cihaz arşivi kaydedilemedi. Mevcut arşiv korunuyor.' });
       return false;
@@ -232,19 +229,10 @@ export default function App() {
   const restoreFileLocally = (incoming: ExamArchiveState, branches?: BranchExam[]) => {
     if (!window.confirm('JSON yedeğindeki kayıtlar yalnızca bu cihaza geri yüklenecek. Yedekte bulunmayan sınıflar korunacak. Devam edilsin mi?')) return;
     const gradeOnly = !incoming.exams.length && !incoming.students.length && Object.keys(incoming.lowerGrades ?? {}).length > 0;
-    const previousBranches = readBranchExams();
     const result = gradeOnly ? { ...incoming, exams: archive.exams, students: archive.students } : incoming;
-    try {
-      if (branches !== undefined && (!gradeOnly || branches.length)) updateBranchExams(() => branches);
-      if (!persistAndSet(result)) {
-        if (branches !== undefined && (!gradeOnly || branches.length)) updateBranchExams(() => previousBranches);
-        return;
-      }
-      setSelectedStudentId(null);
-      setBannerMessage({ type: 'info', text: 'Dosya yedeği cihaza geri yüklendi. Bulutta değişiklik yapılmadı.' });
-    } catch {
-      setBannerMessage({ type: 'error', text: 'Dosya yedeği cihaza yazılamadı.' });
-    }
+    if (!persistAndSet(result, gradeOnly && !branches?.length ? undefined : branches)) return;
+    setSelectedStudentId(null);
+    setBannerMessage({ type: 'info', text: 'Dosya yedeği cihaza geri yüklendi. Bulutta değişiklik yapılmadı.' });
   };
 
   const changeGrade = (next: LowerGrade | 8) => {

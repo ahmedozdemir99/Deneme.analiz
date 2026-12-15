@@ -1,8 +1,8 @@
 import { mergeGradeScopes } from '../standalone/lowerGradeArchives';
 import { RecoveryCopyError, savePreMergeRecoveryCopy } from '../utils/cloudRecoveryCopy';
-import { cloudArchiveReceipt, sharedRestoreReceipt, revisionForLocalCopies, writeLocalBackupCopies } from '../utils/localBackupReceipt';
+import { cloudArchiveReceipt, sharedRestoreReceipt, revisionForLocalCopies } from '../utils/localBackupReceipt';
 import type { BranchExam } from '../utils/branchHistory';
-import { readBranchExams, updateBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
+import { readBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getRedirectResult,
@@ -185,7 +185,7 @@ function parseFriendlyError(error: unknown): { code: string | null; message: str
 
 export function useCloudBackup(
   archive: ExamArchiveState,
-  onReplaceArchive: (next: ExamArchiveState) => boolean,
+  onReplaceArchive: (next: ExamArchiveState, branches?: BranchExam[]) => boolean,
   onNotify?: (msg: { type: 'info' | 'error'; text: string }) => void
 ): UseCloudBackupResult {
   const [user, setUser] = useState<User | null>(null);
@@ -296,13 +296,11 @@ export function useCloudBackup(
         );
         if (userRef.current?.uid !== activeUser.uid) return false;
         if (!saved) { setSyncStatus('idle'); return false; }
-        let copies: ReturnType<typeof writeLocalBackupCopies> | undefined;
+        let copies: { branchesSaved: boolean; lgsSaved: boolean } | undefined;
         if (imported || (reconciled && archiveRef.current === original && JSON.stringify(readBranchExams()) === JSON.stringify(localBranches))) {
           const localResult = gradeOnlyFile ? { ...source, exams: original.exams, students: original.students } : source;
-          copies = writeLocalBackupCopies(
-            () => { updateBranchExams(() => gradeOnlyFile && !branches ? localBranches : saved.branches); },
-            () => onReplaceArchive(localResult),
-          );
+          const localSaved = onReplaceArchive(localResult, gradeOnlyFile && !branches ? undefined : saved.branches);
+          copies = { branchesSaved: localSaved, lgsSaved: localSaved };
           if (copies.lgsSaved) archiveRef.current = localResult;
           if (imported || !copies.branchesSaved || !copies.lgsSaved) onNotify?.(cloudArchiveReceipt('upload', copies));
         }
@@ -357,10 +355,13 @@ export function useCloudBackup(
           return false;
         }
         const restored = { ...cloud.archive, lowerGrades: mergeGradeScopes(local.lowerGrades, cloud.archive.lowerGrades) };
-        const copies = writeLocalBackupCopies(
-          () => { updateBranchExams(() => cloud.branches); },
-          () => onReplaceArchive(restored),
-        );
+        const localSaved = onReplaceArchive(restored, cloud.branches);
+        const copies = { branchesSaved: localSaved, lgsSaved: localSaved };
+        if (!localSaved) {
+          if (restore) onNotify?.(sharedRestoreReceipt(copies, cloud.archive));
+          setSyncStatus('error');
+          return false;
+        }
         if (baseline.current) {
           baseline.current.revision = revisionForLocalCopies(cloud.revision, copies);
           writeBaseline(baseline.current.key, baseline.current.revision);

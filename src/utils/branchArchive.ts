@@ -1,3 +1,4 @@
+import { BRANCH_ARCHIVE_KEY, persistArchiveJsonValues, readArchiveJsonValue } from './deviceArchiveStorage';
 import { readBranchBackup } from './branchBackupValidation';
 import { validateLowerGrades } from '../standalone/lowerGradeArchives';
 import { validateLgsBackup } from './lgsBackupValidation';
@@ -8,11 +9,10 @@ import { mergeBranchResult } from './branchResultMerge';
 import { branchStudentId, type BranchExam } from './branchHistory';
 
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-const archiveKey = 'deneme-analiz:branch-exams:v1';
 
 export function readBranchExams(): BranchExam[] {
   try {
-    const saved: BranchExam[] = JSON.parse(localStorage.getItem(archiveKey) || '[]');
+    const saved: BranchExam[] = JSON.parse(readArchiveJsonValue(BRANCH_ARCHIVE_KEY) || '[]');
     return Array.isArray(saved) ? saved.filter((exam) =>
       exam && typeof exam.id === 'string' && Object.hasOwn(SUBJECT_MAP, exam.subject) && Array.isArray(exam.results)) : [];
   } catch {
@@ -22,7 +22,7 @@ export function readBranchExams(): BranchExam[] {
 
 export function updateBranchExams(update: (exams: BranchExam[]) => BranchExam[]) {
   const next = update(readBranchExams());
-  localStorage.setItem(archiveKey, JSON.stringify(next));
+  persistArchiveJsonValues([[BRANCH_ARCHIVE_KEY, JSON.stringify(next)]]);
   window.dispatchEvent(new Event('deneme-branch-archive-changed'));
   return next;
 }

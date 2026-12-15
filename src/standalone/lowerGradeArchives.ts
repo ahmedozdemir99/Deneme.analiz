@@ -1,3 +1,5 @@
+import { BRANCH_ARCHIVE_KEY, LGS_ARCHIVE_KEY, LOWER_ARCHIVES_KEY, persistArchiveJsonValues, readArchiveJsonValue } from '../utils/deviceArchiveStorage';
+import type { BranchExam } from '../utils/branchHistory';
 import { readBranchBackup } from '../utils/branchBackupValidation';
 import { lowerGradeClass } from './lowerGradeImport';
 import type { ExamArchiveState, LowerGrade, LowerGradeArchive, LowerGradeArchives } from '../types/exam';
@@ -5,7 +7,6 @@ import { validateLgsBackup } from '../utils/lgsBackupValidation';
 
 export const LOWER_GRADES = [5, 6, 7] as const;
 const empty: ExamArchiveState = { exams: [], students: [] };
-const localKey = 'deneme-analiz:lower-grades:v1';
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 export function validateLowerGrades(value: unknown): LowerGradeArchives {
   const invalid = () => new Error('Ara sınıf yedeği geçersiz. Hiçbir kayıt değiştirilmedi.');
@@ -27,7 +28,7 @@ export function validateLowerGrades(value: unknown): LowerGradeArchives {
 }
 
 export function readLowerGrades(): LowerGradeArchives {
-  const raw = localStorage.getItem(localKey);
+  const raw = readArchiveJsonValue(LOWER_ARCHIVES_KEY);
   return raw ? validateLowerGrades(JSON.parse(raw)) : {};
 }
 export function mergeGradeScopes(current: LowerGradeArchives = {}, incoming: LowerGradeArchives = {}): LowerGradeArchives {
@@ -44,22 +45,18 @@ export function applyLocalGrades(state: ExamArchiveState): ExamArchiveState {
 export function scopedGrade(state: ExamArchiveState, grade: LowerGrade): LowerGradeArchive {
   return state.lowerGrades?.[grade] ?? empty;
 }
-export function writeScopedArchives(state: ExamArchiveState, writeLgs: (state: ExamArchiveState) => { ok: boolean; error?: string }) {
+export function writeScopedArchives(state: ExamArchiveState, branches?: BranchExam[]) {
   const { lowerGrades, ...lgs } = state;
-  const previous = localStorage.getItem(localKey);
-  const next = JSON.stringify(mergeGradeScopes(readLowerGrades(), lowerGrades));
-  if (next !== previous && (previous !== null || next !== '{}')) localStorage.setItem(localKey, next);
-  const saved = writeLgs(lgs);
-  if (!saved.ok && next !== previous) {
-    if (previous === null) localStorage.removeItem(localKey);
-    else localStorage.setItem(localKey, previous);
-  }
-  return saved;
+  const entries: [string, string][] = [[LGS_ARCHIVE_KEY, JSON.stringify(lgs)]];
+  if (Object.keys(lowerGrades ?? {}).length) entries.push([LOWER_ARCHIVES_KEY, JSON.stringify(lowerGrades)]);
+  if (branches !== undefined) entries.push([BRANCH_ARCHIVE_KEY, JSON.stringify(branches)]);
+  persistArchiveJsonValues(entries);
+  if (branches !== undefined) window.dispatchEvent(new Event('deneme-branch-archive-changed'));
 }
 
 export function replaceGradeLocally(archives: LowerGradeArchives, grade: LowerGrade, archive: LowerGradeArchive) {
   const data = validateLowerGrades({ ...archives, [grade]: archive });
-  localStorage.setItem(localKey, JSON.stringify(data));
+  persistArchiveJsonValues([[LOWER_ARCHIVES_KEY, JSON.stringify(data)]]);
   return data;
 }
 
