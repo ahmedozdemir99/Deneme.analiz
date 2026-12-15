@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, Download, ImagePlus, RotateCw, ScanLine, Trash2, X } from 'lucide-react';
 import {
-  applyAdjustments, canvasBlob, DEFAULT_ADJUSTMENTS, fingerprint, FULL_CORNERS,
+  applyAdjustments, canvasBlob, fingerprint, FULL_CORNERS,
   photoCanvas, rotateCorners, rotateRegion, similar, straighten, validCorners, WHOLE,
   type Adjustments, type Corners, type Fingerprint, type PageAspect, type Region, type Rotation,
 } from '../utils/examScan';
+import { detectPaperCorners, detectTextTilt, enhanceDocument, straightenWithoutCrop, type ScanTone } from '../utils/scanEnhance';
+import { ScanBurstCamera } from './ScanBurstCamera';
 
 type ScanPage = {
   id: number;
@@ -13,6 +15,9 @@ type ScanPage = {
   rotation: Rotation;
   region: Region;
   corners: Corners;
+  cropSource: 'auto' | 'manual' | 'full';
+  tone: ScanTone;
+  tilt: number;
   aspect: PageAspect;
   adjustments: Adjustments;
   number: string;
@@ -22,8 +27,11 @@ type ScanPage = {
 };
 type PageSource = Pick<ScanPage, 'file' | 'key' | 'rotation' | 'region'>;
 type Status = { error?: boolean; text: string };
-type PreviewFrame = { mode: 'preview' | 'crop'; blob: Blob; width: number; height: number; landscape: boolean };
+type PreviewMode = 'preview' | 'crop' | 'original';
+type PreviewFrame = { mode: PreviewMode; blob: Blob; width: number; height: number; landscape: boolean };
 const PREVIEW_EDGE = 975;
+const CLEAN_ADJUSTMENTS = { light: 0, contrast: 0, sharpness: 16 };
+const TONES: Array<[ScanTone, string]> = [['color', 'Temiz renkli'], ['gray', 'Gri ton'], ['mono', 'Siyah-beyaz'], ['original', 'Filtresiz']];
 const PREVIEW_CACHE_SIZE = 10;
 
 const button = 'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-center text-xs font-semibold leading-tight text-slate-700 hover:bg-slate-50 disabled:opacity-40';
@@ -69,7 +77,11 @@ async function renderPage(page: ScanPage, edge: number, adjust = true) {
   let result = original;
   try {
     if (!isUncropped(page.corners)) result = straighten(original, page.corners, page.aspect);
-    if (adjust) applyAdjustments(result, page.adjustments);
+    else if (page.tilt) result = straightenWithoutCrop(original, page.tilt);
+    if (adjust) {
+      enhanceDocument(result, page.tone);
+      applyAdjustments(result, page.adjustments);
+    }
     return result;
   } catch (error) {
     result.width = result.height = 1;
@@ -84,20 +96,24 @@ const hasManualCrop = (page: ScanPage) => page.aspect === 'a4' ||
   page.corners.some((point, index) => point.x !== FULL_CORNERS[index].x || point.y !== FULL_CORNERS[index].y);
 
 function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPage; cache: Map<string, PreviewFrame>; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onPage: (delta: -1 | 1) => void }) {
-  const [mode, setMode] = useState<'preview' | 'crop'>('preview');
+  const [mode, setMode] = useState<PreviewMode>('preview');
+  const [cornerFocus, setCornerFocus] = useState<number | null>(null);
   const [image, setImage] = useState<PreviewFrame | null>(null);
   const [previewError, setPreviewError] = useState('');
   const url = useBlobUrl(image?.mode === mode ? image.blob : null);
   const { id, file, rotation, region } = page;
   const previewCorners = mode === 'preview' ? page.corners : null;
+  const previewTilt = mode === 'preview' ? page.tilt : 0;
+  const previewTone = mode === 'preview' ? page.tone : 'original';
   const previewAdjustments = mode === 'preview' ? page.adjustments : null;
   const frame = useRef<HTMLDivElement>(null);
   const grab = useRef<{ x: number; y: number; pointer: number } | undefined>(undefined);
   const swipe = useRef<{ x: number; y: number; pointer: number } | undefined>(undefined);
   const aspect = mode === 'preview' ? page.aspect : 'estimate';
   const rasterRatio = image ? image.width / image.height : 1;
+  const magnified = cornerFocus !== null ? page.corners[cornerFocus] : null;
   useEffect(() => {
-    const key = JSON.stringify([id, mode, rotation, region, previewCorners, aspect, previewAdjustments]);
+    const key = JSON.stringify([id, mode, rotation, region, previewCorners, aspect, previewAdjustments, previewTone, previewTilt]);
     const hit = cache.get(key);
     if (hit) {
       cache.delete(key);
@@ -122,7 +138,9 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
       try {
         original = await photoCanvas(file, rotation, region, PREVIEW_EDGE);
         if (!current) return;
-        canvas = previewCorners && !isUncropped(previewCorners) ? straighten(original, previewCorners, aspect) : original;
+        canvas = previewCorners && !isUncropped(previewCorners) ? straighten(original, previewCorners, aspect)
+          : previewTilt ? straightenWithoutCrop(original, previewTilt) : original;
+        if (mode === 'preview') enhanceDocument(canvas, previewTone);
         if (previewAdjustments) applyAdjustments(canvas, previewAdjustments);
         const { width, height } = canvas;
         const blob = await canvasBlob(canvas, .92);
@@ -138,7 +156,7 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
       }
     }, mode === 'preview' ? 45 : 0);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [mode, id, cache, file, rotation, region, previewCorners, previewAdjustments, aspect]);
+  }, [mode, id, cache, file, rotation, region, previewCorners, previewAdjustments, aspect, previewTone, previewTilt]);
 
   function move(index: number, x: number, y: number) {
     const corners = page.corners.map((point, i) => i === index
@@ -179,7 +197,7 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
       <button type="button" className={button} onClick={() => onAspect(page.aspect === 'a4' ? 'estimate' : 'a4')} aria-pressed={page.aspect === 'a4'}>A4 oranıyla düzelt</button>
     </div>}
     <div className={'flex min-h-44 justify-center rounded-xl bg-slate-200 ' + (mode === 'crop' ? 'p-6' : 'p-3 sm:p-4')}>
-      {url ? mode === 'preview' ? <div aria-label={image?.landscape ? 'Yatay A4' : 'Dikey A4'}
+      {url ? mode !== 'crop' ? <div aria-label={image?.landscape ? 'Yatay A4' : 'Dikey A4'}
         className="relative w-full self-center overflow-hidden bg-white shadow-sm [touch-action:pan-y]"
         style={{ maxWidth: image?.landscape ? '77dvh' : '39dvh', aspectRatio: image?.landscape ? '297 / 210' : '210 / 297' }}
         onPointerDown={event => {
@@ -196,22 +214,30 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
           if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.45) onPage(dx < 0 ? 1 : -1);
         }}>
         <div className="pointer-events-none absolute inset-[2%] grid place-items-center">
-          <img src={url} alt="PDF sayfasının tam önizlemesi" draggable={false} className="size-full object-contain" />
+          <img src={url} alt={mode === 'original' ? 'Orijinal fotoğraf' : 'PDF sayfasının tam önizlemesi'} draggable={false} className="size-full object-contain" />
         </div>
       </div> : <div ref={frame} className="relative w-full min-w-0 self-center" data-crop-frame
         style={{ maxWidth: (rasterRatio * 54) + 'dvh', aspectRatio: rasterRatio }}>
         <img src={url} alt="Kırpılacak fotoğraf" draggable={false}
           className="pointer-events-none absolute inset-0 block size-full select-none" />
         {mode === 'crop' && <>
+          {magnified && <div aria-hidden="true" className="pointer-events-none absolute z-10 size-20 overflow-hidden rounded-full border-2 border-white bg-slate-900 shadow-md"
+            style={{ top: magnified.y <= .4 ? 'auto' : 6, bottom: magnified.y <= .4 ? 6 : 'auto', right: 6 }}>
+            <img alt="" src={url} className="absolute max-w-none" style={{ width: 280 * Math.max(1, rasterRatio),
+              height: 280 * Math.max(1, 1 / rasterRatio), left: 40 - magnified.x * 280 * Math.max(1, rasterRatio),
+              top: 40 - magnified.y * 280 * Math.max(1, 1 / rasterRatio) }} />
+            <span className="absolute left-1/2 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-blue-600 bg-white/50" />
+          </div>}
           <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <polygon points={page.corners.map(p => `${p.x * 100},${p.y * 100}`).join(' ')}
               fill="rgba(37,99,235,.08)" stroke="#1760df" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           </svg>
           {page.corners.map((point, index) => <button key={index} type="button" aria-label={cornerNames[index] + ' kırpma köşesi'}
             onKeyDown={event => onKey(index, event)}
-            onPointerDown={event => startCorner(index, event)}
+            onFocus={() => setCornerFocus(index)} onBlur={() => setCornerFocus(null)}
+            onPointerDown={event => { setCornerFocus(index); startCorner(index, event); }}
             onPointerMove={event => onPointer(index, event)}
-            onLostPointerCapture={() => { grab.current = undefined; }}
+            onLostPointerCapture={() => { grab.current = undefined; setCornerFocus(null); }}
             className="absolute grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-move touch-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-blue-700"
             style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}>
             <span aria-hidden="true" className="pointer-events-none size-3.5 rounded-full border-2 border-white bg-blue-700 shadow-[0_0_0_1px_#1d4ed8]" />
@@ -223,7 +249,10 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
       className="grid grid-cols-2 items-stretch gap-2">
       <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
       <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
-      {hasManualCrop(page) && <span className="col-span-full text-xs font-medium text-blue-800">Elle yapılan düzeltme korunuyor</span>}
+      <button type="button" className={button} aria-pressed={mode === 'original'} onClick={() => setMode('original')}>Orijinal fotoğraf</button>
+      <span className="col-span-full text-xs font-medium text-blue-800">{hasManualCrop(page) ?
+        (page.cropSource === 'auto' ? 'Köşeler otomatik hizalandı. İstersen elle düzelt.' : 'Elle yapılan düzeltme korunuyor.') :
+        (page.tilt ? 'Eğiklik düzeltildi; kenarlar kesilmedi.' : 'Tam fotoğraf korunuyor. İstersen köşeleri elle ayarla.')}</span>
     </div>
 
   </>;
@@ -241,9 +270,11 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [activeId, setActiveId] = useState<number>();
   const [name, setName] = useState('Deneme kitapçığı');
+  const [compact, setCompact] = useState(false);
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState<Status>();
   const [confirmClear, setConfirmClear] = useState(false);
+  const [burst, setBurst] = useState(false);
   const active = pages.find(p => p.id === activeId) ?? pages[0];
   const activeIndex = active ? pages.indexOf(active) : -1;
   function selectPage(id: number) {
@@ -280,6 +311,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     if (!open) {
       if (dialog.current?.open) dialog.current.close();
       setConfirmClear(false);
+      setBurst(false);
     }
   }, [open]);
 
@@ -312,9 +344,11 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
 
   async function newPage(source: PageSource, canvas: HTMLCanvasElement): Promise<ScanPage> {
     const print = fingerprint(canvas);
+    const detected = detectPaperCorners(canvas);
+    const tilt = detected ? 0 : detectTextTilt(canvas);
     const thumbnail = await canvasBlob(canvas, .78);
-    return { ...source, id: next.current++, corners: FULL_CORNERS, aspect: 'estimate', print,
-      number: '', thumbnail, reviewed: false, adjustments: DEFAULT_ADJUSTMENTS };
+    return { ...source, id: next.current++, corners: detected ?? FULL_CORNERS, cropSource: detected ? 'auto' : 'full',
+      tilt, tone: 'color', aspect: 'estimate', print, number: '', thumbnail, reviewed: false, adjustments: CLEAN_ADJUSTMENTS };
   }
 
   function importFiles(files: File[]) {
@@ -324,6 +358,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       const selection = [...files].sort((a, b) => collator.compare(a.name, b.name));
       const seen = new Set(pages.map(page => page.key));
       let added = 0;
+      let autoAligned = 0;
       let exactMatches = 0;
       const failed: string[] = [];
       for (const [index, file] of selection.entries()) {
@@ -345,6 +380,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           }
           seen.add(key);
           added++;
+          if (ready.cropSource === 'auto') autoAligned++;
           setPages(current => [...current, ready]);
           await atNextPaint();
         } catch {
@@ -354,6 +390,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
         }
       }
       const messages = [`${added} sayfa eklendi.`];
+      if (autoAligned) messages.push(`${autoAligned} sayfanın köşeleri otomatik hizalandı.`);
       if (exactMatches) messages.push(`${exactMatches} aynı fotoğraf bir kez kullanıldı.`);
       if (failed.length) messages.push(`Açılamayan dosyalar: ${failed.join(', ')}. JPEG, PNG veya WebP deneyin.`);
       setStatus({ text: messages.join(' '), error: failed.length > 0 });
@@ -422,7 +459,27 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   }
 
   function restoreFullPhoto(page: ScanPage) {
-    update(page.id, { corners: FULL_CORNERS, aspect: 'estimate' });
+    update(page.id, { corners: FULL_CORNERS, aspect: 'estimate', cropSource: 'full', tilt: 0 });
+  }
+  function redetect(page: ScanPage) {
+    void run('Sayfa kenarları aranıyor…', async () => {
+      const sample = await photoCanvas(page.file, page.rotation, page.region, 440);
+      try {
+        const corners = detectPaperCorners(sample);
+        if (!corners) {
+          const tilt = !hasManualCrop(page) ? detectTextTilt(sample) : 0;
+          if (tilt) {
+            update(page.id, { tilt });
+            setStatus({ text: 'Köşeler tam görünmüyor; eğiklik kırpmadan düzeltildi.' });
+            return;
+          }
+          setStatus({ text: 'Dört köşe güvenle bulunamadı. Mevcut kırpma değişmedi; köşeleri elle seçebilirsin.' });
+          return;
+        }
+        update(page.id, { corners, cropSource: 'auto', aspect: 'estimate', tilt: 0 });
+        setStatus({ text: 'Bu sayfanın köşeleri otomatik hizalandı.' });
+      } finally { sample.width = sample.height = 1; }
+    });
   }
 
   function download() {
@@ -433,9 +490,9 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       const { createScanPdf } = await import('../utils/scanPdf');
       const title = name.trim() || 'Deneme kitapçığı';
       const file = await createScanPdf(pages.length, title, async index => {
-        const canvas = await renderPage(pages[index], 3200);
+        const canvas = await renderPage(pages[index], compact ? 1750 : 3200);
         try {
-          return await canvasBlob(canvas);
+          return await canvasBlob(canvas, compact ? .82 : .94);
         } finally {
           canvas.width = canvas.height = 1;
         }
@@ -483,8 +540,8 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       <div className="space-y-4 p-4 sm:p-5">
         {active && open && <section className="mx-auto max-w-3xl" aria-label="Seçili PDF sayfasının önizlemesi">
           <fieldset disabled={!!busy} className="space-y-2">
-            <CropPreview key={active.id} page={active} cache={previewCache.current} onChange={corners => update(active.id, { corners })}
-              onAspect={aspect => update(active.id, { aspect })} onPage={changePage} />
+            <CropPreview key={active.id} page={active} cache={previewCache.current} onChange={corners => update(active.id, { corners, cropSource: 'manual', tilt: 0 })}
+              onAspect={aspect => update(active.id, { aspect, cropSource: 'manual' })} onPage={changePage} />
           </fieldset>
         </section>}
         <div role="group" aria-label="Fotoğraf ekleme seçenekleri" className="mx-auto grid max-w-3xl grid-cols-2 items-stretch gap-2">
@@ -498,7 +555,12 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           }} />
           <button type="button" className={primary} disabled={!!busy} onClick={() => camera.current?.click()}><Camera className="size-4 shrink-0" /> Fotoğraf çek</button>
           <button type="button" className={button} disabled={!!busy} onClick={() => gallery.current?.click()}><ImagePlus className="size-4 shrink-0" /> Fotoğraf ekle</button>
-          <p className="col-span-2 text-xs text-slate-600">Her fotoğraf, kırpılmadan tek bir PDF sayfası olarak eklenir.</p>
+          <button type="button" className={button + ' col-span-2'} disabled={!!busy || burst} onClick={() => setBurst(true)}>
+            <Camera className="size-4 shrink-0" /> Seri çekim
+          </button>
+          {burst && open && <ScanBurstCamera onDone={files => { setBurst(false); importFiles(files); }}
+            onFallback={files => { setBurst(false); if (files.length) importFiles(files); else camera.current?.click(); }} />}
+          <p className="col-span-2 text-xs text-slate-600">Dört köşe belirginse sayfa otomatik hizalanır; değilse tam fotoğraf korunur.</p>
         </div>
         {busy && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{busy}</p>}
         {status && <p role={status.error ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${status.error ? 'bg-red-50 text-red-800' : 'bg-slate-100 text-slate-700'}`}>{status.text}</p>}
@@ -567,6 +629,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                   </label>
                   <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4 shrink-0" /> 90° döndür</button>
                   <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>Tam fotoğraf</button>
+                  <button type="button" className={button + ' col-span-2'} onClick={() => redetect(active)}>Köşeleri otomatik bul</button>
                 </div>
                 <div role="group" className="grid grid-cols-3 items-stretch gap-2" aria-label="Seçili sayfanın sırası">
                   <button type="button" className={iconButton} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3 shrink-0" /> Sırada öne al</button>
@@ -577,6 +640,17 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                     setPages(current => current.filter(item => item.id !== active.id));
                   }}><Trash2 className="size-4 shrink-0" /> Sayfayı kaldır</button>
                 </div>
+                <div role="group" aria-label="Belge filtresi" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {TONES.map(([tone, label]) => <button key={tone} type="button" aria-pressed={active.tone === tone}
+                    className={active.tone === tone ? primary : button} onClick={() => update(active.id, {
+                      tone, adjustments: tone === 'original' ? { light: 0, contrast: 0, sharpness: 0 } : CLEAN_ADJUSTMENTS,
+                    })}>{label}</button>)}
+                </div>
+                {isUncropped(active.corners) && <label className="flex flex-col gap-1 text-xs font-medium">
+                  İnce hizalama · {active.tilt.toLocaleString('tr-TR')}°
+                  <input type="range" min={-10} max={10} step={.2} value={active.tilt}
+                    onChange={event => update(active.id, { tilt: Number(event.target.value) })} />
+                </label>}
                 <div className="grid gap-3 sm:grid-cols-3">
                   {([['light', 'Işık dengeleme'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
                     <label key={key} className="flex flex-col gap-1 text-xs font-medium">
@@ -587,7 +661,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                     </label>)}
                 </div>
                 <button type="button" className={button} onClick={() => {
-                  setPages(current => current.map(page => ({ ...page, adjustments: active.adjustments })));
+                  setPages(current => current.map(page => ({ ...page, adjustments: active.adjustments, tone: active.tone })));
                   setStatus({ text: 'Görüntü ayarları tüm sayfalara uygulandı.' });
                 }}>Ayarları tüm sayfalara uygula</button>
               </fieldset>
@@ -599,6 +673,10 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium">
           PDF adı
           <input className="min-h-11 w-full rounded-lg border border-slate-200 px-3" value={name} disabled={!!busy} onChange={event => setName(event.target.value)} />
+        </label>
+        <label className="col-span-2 row-start-2 flex min-h-8 items-center gap-2 text-xs font-medium">
+          <input type="checkbox" checked={compact} onChange={event => setCompact(event.target.checked)} disabled={!!busy} />
+          Daha küçük PDF (paylaşım için)
         </label>
         <button type="button" className={primary} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0} onClick={download}><Download className="size-4 shrink-0" /> PDF indir</button>
       </div>
