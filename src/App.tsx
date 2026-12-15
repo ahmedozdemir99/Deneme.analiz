@@ -501,6 +501,7 @@ export default function App() {
               </div>
             </div>
             <StudentCardsView
+              archive={archive}
               exams={analysis.exams}
               students={analysis.students}
               onSelectStudent={handleSelectStudent}

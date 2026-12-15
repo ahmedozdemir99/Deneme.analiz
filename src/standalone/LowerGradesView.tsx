@@ -125,7 +125,7 @@ export function LowerGradesView({ grade, archive, cloud, onChange, uploadOpen, o
     {mode === 'cards' && (selectedStudent
       ? <Detail key={selectedStudent.id} lowerGrade={grade} student={selectedStudent} nextExamOrder={nextExamOrder}
           onBack={() => setStudentId(null)} onOpenUpload={onOpenUpload} onAddManualExam={addManual} />
-      : <StudentCardsView key={examId} lowerGrade={grade} exams={analysis.exams} students={analysis.students}
+      : <StudentCardsView key={examId} archive={archive} lowerGrade={grade} exams={analysis.exams} students={analysis.students}
           initialExamId={examId} onSelectStudent={selectStudent} onOpenUpload={onOpenUpload} />)}
     {mode === 'rank' && <Leaderboard lowerGrade={grade} state={analysis} archive={archive} onSelectStudent={selectStudent} onOpenUpload={onOpenUpload} />}
     {mode === 'overview' && <Overview lowerGrade={grade} state={analysis} onSelectStudent={selectStudent} onOpenUpload={onOpenUpload} />}

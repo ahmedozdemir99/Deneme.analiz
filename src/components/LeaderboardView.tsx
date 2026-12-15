@@ -36,6 +36,7 @@ import {
   StudentProfile,
 } from '../types/exam';
 import { formatLgsScore, formatTrDelta, formatTrNumber, getAttendedExams, participationLabel } from '../utils/analytics';
+import { previousRankingExam } from '../utils/rankingScope';
 import { exportLeaderboardToExcel } from '../utils/excelHandler';
 import { VIVID_PALETTE } from './ChartTypeSelector';
 
@@ -43,6 +44,14 @@ interface LeaderboardViewProps {
   lowerGrade?: LowerGrade;
   state: ExamArchiveState;
   archive?: ExamArchiveState;
+  embedded?: boolean;
+  selectedExam?: ExamMeta;
+  filters?: {
+    query: string;
+    setQuery: (query: string) => void;
+    classroom: string;
+    setClassroom: (classroom: string) => void;
+  };
   onSelectStudent: (studentId: string) => void;
   onOpenUpload: () => void;
 }
@@ -82,6 +91,12 @@ const GENERAL_METRICS: Array<{ id: GeneralRankMetric; label: string; shortLabel:
   { id: 'delta_net', label: 'Gelişim (Δ Net)', shortLabel: 'Gelişim Δ' },
 ];
 
+const SINGLE_EXAM_METRICS: typeof GENERAL_METRICS = [
+  { id: 'avg_lgs', label: 'Deneme Puanı', shortLabel: 'Puan' },
+  { id: 'avg_net', label: 'Toplam Net', shortLabel: 'Toplam Net' },
+  { id: 'delta_net', label: 'Önceki Denemeye Göre Gelişim (Δ Net)', shortLabel: 'Gelişim Δ' },
+];
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -96,14 +111,21 @@ function getRankBadgeStyle(rank: number): string {
 export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   state,
   archive = state,
+  embedded = false,
+  selectedExam,
+  filters,
   onSelectStudent,
   onOpenUpload,
   lowerGrade,
 }) => {
   const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP, point, pointShort } = examPresentation(lowerGrade);
   const rawResults = useMemo(() => new Map(archive.students.map(student => [student.id, new Map(student.exams.map(record => [record.examId, record]))])), [archive.students]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedClass, setSelectedClass] = useState('ALL');
+  const [localQuery, setLocalQuery] = useState('');
+  const [localClass, setLocalClass] = useState('ALL');
+  const searchQuery = filters?.query ?? localQuery;
+  const setSearchQuery = filters?.setQuery ?? setLocalQuery;
+  const selectedClass = filters?.classroom ?? localClass;
+  const setSelectedClass = filters?.setClassroom ?? setLocalClass;
   const [selectedSubject, setSelectedSubject] = useState<SubjectKey | 'ALL'>('ALL');
   const [generalMetric, setGeneralMetric] = useState<GeneralRankMetric>(lowerGrade ? 'avg_net' : 'avg_lgs');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
@@ -113,23 +135,28 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
   // Chronologically ordered exams (1. Deneme, 2. Deneme, 3. Deneme, ...) — updates automatically
   const sortedExams: ExamMeta[] = useMemo(
-    () => [...state.exams].sort((a, b) => a.examOrder - b.examOrder),
-    [state.exams]
+    () => selectedExam ? [selectedExam] : [...state.exams].sort((a, b) => a.examOrder - b.examOrder),
+    [state.exams, selectedExam]
   );
+
+  const metrics = selectedExam ? SINGLE_EXAM_METRICS : GENERAL_METRICS;
+  const metric = selectedExam && !metrics.some(m => m.id === generalMetric)
+    ? (generalMetric === 'latest_net' ? 'avg_net' : 'avg_lgs') : generalMetric;
+  const averagePrefix = selectedExam ? '' : 'Ort. ';
 
   // Active metric metadata for titles, KPIs, and chart
   const activeCriterionLabel = useMemo(() => {
     if (selectedSubject !== 'ALL') {
-      return `${SUBJECT_MAP[selectedSubject].label} Ortalama Neti`;
+      return `${SUBJECT_MAP[selectedSubject].label} ${selectedExam ? 'Neti' : 'Ortalama Neti'}`;
     }
-    return (GENERAL_METRICS.find((m) => m.id === generalMetric)?.label ?? 'Ortalama LGS Puanı').replace('LGS Puanı', point);
-  }, [selectedSubject, generalMetric, SUBJECT_MAP, point]);
+    return selectedExam && metric === 'avg_lgs' ? point : (metrics.find(m => m.id === metric)?.label ?? 'Ortalama LGS Puanı').replace('LGS Puanı', point);
+  }, [selectedSubject, metric, metrics, SUBJECT_MAP, point, selectedExam]);
 
   const getPrimarySortValue = (row: Omit<LeaderboardStudentRow, 'schoolRank'>): number => {
     if (selectedSubject !== 'ALL') {
       return row.avgSubjectNets[selectedSubject];
     }
-    switch (generalMetric) {
+    switch (metric) {
       case 'avg_net':
         return row.avgToplamNet;
       case 'latest_lgs':
@@ -139,7 +166,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       case 'best_lgs':
         return Number.isFinite(row.bestLgs) ? row.bestLgs : Number.NEGATIVE_INFINITY;
       case 'delta_net':
-        return row.netDeltaPrev ?? -9999;
+        return row.netDeltaPrev ?? Number.NaN;
       case 'avg_lgs':
       default:
         return Number.isFinite(row.avgLgs) ? row.avgLgs : Number.NEGATIVE_INFINITY;
@@ -172,10 +199,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       const avgSubjectNets = {} as Record<SubjectKey, number>;
       const subjectDeltaPrev: Partial<Record<SubjectKey, number>> = {};
       const latestExam = attendedExams[attendedCount - 1];
-      const prevExam = attendedCount >= 2 ? attendedExams[attendedCount - 2] : undefined;
+      const prevExam = selectedExam
+        ? previousRankingExam(student, selectedExam, state.exams)
+        : attendedCount >= 2 ? attendedExams[attendedCount - 2] : undefined;
 
       for (const s of SUBJECT_LIST) {
-        const reported = lowerGrade ? attendedExams.filter(exam => exam.subjects[s.key].reported !== false) : attendedExams;
+        const reported = lowerGrade || embedded ? attendedExams.filter(exam => exam.subjects[s.key].reported !== false) : attendedExams;
         avgSubjectNets[s.key] = reported.length
           ? reported.reduce((sum, exam) => sum + exam.subjects[s.key].net, 0) / reported.length : Number.NaN;
         if (prevExam && latestExam.subjects[s.key].reported !== false && prevExam.subjects[s.key].reported !== false) {
@@ -203,6 +232,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       });
     }
 
+    if (embedded && selectedSubject !== 'ALL') {
+      // A missing subject is not a zero.
+      for (let i = raw.length - 1; i >= 0; i--) {
+        if (!Number.isFinite(raw[i].avgSubjectNets[selectedSubject])) raw.splice(i, 1);
+      }
+    }
+
     const dir = sortDirection === 'desc' ? 1 : -1;
 
     raw.sort((a, b) => {
@@ -227,12 +263,14 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       ...item,
       schoolRank: idx + 1,
     }));
-  }, [state.students, sortedExams, selectedSubject, generalMetric, sortDirection]);
+  }, [state.students, state.exams, sortedExams, selectedExam, selectedSubject, metric, sortDirection, lowerGrade, embedded]);
 
   const classes = useMemo(() => {
-    const set = new Set(allRows.map((r) => r.student.sinif));
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
-  }, [allRows]);
+    const eligible = embedded
+      ? state.students.filter(student => !selectedExam || student.exams.some(e => e.examId === selectedExam.id))
+      : allRows.map(row => row.student);
+    return [...new Set(eligible.map(student => student.sinif))].sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [allRows, embedded, selectedExam, state.students]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr');
@@ -307,9 +345,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
   // Top-15 chart dataset reflecting the active subject or general metric
   const chartData = useMemo(() => {
-    return filteredRows.slice(0, 15).map((row, idx) => {
-      const rawVal = getPrimarySortValue(row);
-      const val = rawVal === -9999 ? 0 : rawVal;
+    return filteredRows.filter(row => Number.isFinite(getPrimarySortValue(row))).slice(0, 15).map((row, idx) => {
+      const val = getPrimarySortValue(row);
       const shortName =
         row.student.name.length > 18 ? `${row.student.name.slice(0, 17)}…` : row.student.name;
       return {
@@ -320,7 +357,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         value: val,
       };
     });
-  }, [filteredRows, selectedSubject, generalMetric]);
+  }, [filteredRows, selectedSubject, metric]);
 
   const toggleExpand = (studentId: string) => {
     setExpandedIds((prev) => ({ ...prev, [studentId]: !prev[studentId] }));
@@ -335,12 +372,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
     }
   };
 
-  const handleHeaderSortGeneral = (metric: GeneralRankMetric) => {
-    if (selectedSubject === 'ALL' && generalMetric === metric) {
+  const handleHeaderSortGeneral = (nextMetric: GeneralRankMetric) => {
+    if (selectedSubject === 'ALL' && metric === nextMetric) {
       setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'));
     } else {
       setSelectedSubject('ALL');
-      setGeneralMetric(metric);
+      setGeneralMetric(nextMetric);
       setSortDirection('desc');
     }
   };
@@ -371,15 +408,18 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const activeSubjectMeta = selectedSubject !== 'ALL' ? SUBJECT_MAP[selectedSubject] : null;
 
   return (
-    <div className="space-y-4">
+    <section aria-label={embedded ? 'Toplu liste sıralaması' : undefined}
+      className={embedded ? 'flex min-w-0 flex-col gap-4' : 'space-y-4'}>
       {/* Page Header */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900">
-            Çok İşlevli Başarı Sıralaması ve Deneme Ortalamaları
+            {selectedExam ? selectedExam.name + ' · Deneme Sıralaması' : embedded ? 'Toplu Liste · Deneme Ortalamaları' : 'Çok İşlevli Başarı Sıralaması ve Deneme Ortalamaları'}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-            Ortalamalar her öğrencinin yalnızca girdiği deneme sayısına bölünerek hesaplanır (ör. 3 denemeye giren 3&apos;e, 2 denemeye giren 2&apos;ye bölünür) · Her yeni deneme eklendiğinde otomatik güncellenir.
+            {selectedExam
+              ? 'Liste yalnızca seçili denemenin sonuçlarını gösterir. Gelişim, öğrencinin bir önceki tamamladığı denemeye göre hesaplanır.'
+              : 'Ortalamalar öğrencinin yalnızca girdiği denemelerden hesaplanır. Yeni deneme eklendiğinde otomatik güncellenir.'}
           </p>
         </div>
 
@@ -409,7 +449,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       </div>
 
       {/* 3 Compact Top KPI Cards — adapt dynamically to active subject or general metric */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-3 sm:grid-cols-3 ${embedded ? "order-2" : ""}`}>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <span>
@@ -427,15 +467,15 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 {topStudent.student.sinif} ·{' '}
                 {activeSubjectMeta ? (
                   <>
-                    {activeSubjectMeta.shortLabel} Ort.{' '}
+                    {activeSubjectMeta.shortLabel} {averagePrefix}{' '}
                     <strong style={{ color: activeSubjectMeta.color }}>
                       {formatTrNumber(topStudent.avgSubjectNets[activeSubjectMeta.key], 2)}
                     </strong>{' '}
-                    Net · Ort. {formatTrNumber(topStudent.avgLgs, 2)} p
+                    Net · {averagePrefix}{formatTrNumber(topStudent.avgLgs, 2)} p
                   </>
                 ) : (
                   <>
-                    Ort.{' '}
+                    {averagePrefix}
                     <strong className="text-slate-900">
                       {formatTrNumber(topStudent.avgLgs, 2)}
                     </strong>{' '}
@@ -473,7 +513,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       {formatTrNumber(footerAverages.avgSubjectNets[activeSubjectMeta.key], 2)} Net
                     </span>
                     <span className="font-mono text-xs font-medium text-slate-500 tabular-nums">
-                      / {activeSubjectMeta.questionCount} soru
+                      {!lowerGrade && `/ ${activeSubjectMeta.questionCount} soru`}
                     </span>
                   </>
                 ) : (
@@ -521,19 +561,20 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       </div>
 
       {/* Multifunctional Ranking Controls Card */}
-      <section className="space-y-3.5 rounded-xl border border-slate-200 bg-white p-4">
+      <section className={`min-w-0 space-y-3.5 rounded-xl border border-slate-200 bg-white p-4 ${embedded ? "order-1" : ""}`}>
         {/* Row 1: General Ranking Metric Pills + Direction Toggle */}
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
             <span className="col-span-full mr-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
               Genel Sıralama:
             </span>
-            {GENERAL_METRICS.map((m) => {
-              const active = selectedSubject === 'ALL' && generalMetric === m.id;
+            {metrics.map((m) => {
+              const active = selectedSubject === 'ALL' && metric === m.id;
               return (
                 <button
                   key={m.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setSelectedSubject('ALL');
                     setGeneralMetric(m.id);
@@ -623,6 +664,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <button
                 key={s.key}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedSubject(s.key)}
                 className={`deneme-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-center text-xs font-semibold transition-colors sm:px-2.5 ${
                   isSelected
@@ -689,7 +731,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
       {/* Optional Top-15 Colorful Visual Chart */}
       {showChart && chartData.length > 0 && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className={`min-w-0 rounded-xl border border-slate-200 bg-white p-5 ${embedded ? "order-3" : ""}`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
@@ -748,19 +790,19 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
       {/* Main Ranking Table */}
       {filteredRows.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          Arama kriterlerine uygun öğrenci bulunamadı.
+        <div className={`rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 ${embedded ? "order-4" : ""}`}>
+          {selectedSubject !== 'ALL' && embedded ? 'Bu ders ve filtreler için sonuç bulunamadı.' : 'Arama kriterlerine uygun öğrenci bulunamadı.'}
         </div>
       ) : viewMode === 'summary' ? (
         /* SUMMARY + EXPANDABLE PER-EXAM SUBJECT BREAKDOWN TABLE */
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className={`min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white ${embedded ? "order-4" : ""}`}>
           <table className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
               <tr>
-                <th className="sticky left-0 z-20 w-14 border-r border-slate-200 bg-slate-50 px-3 py-3 text-center">
+                <th className="sm:sticky left-0 z-20 w-14 border-r border-slate-200 bg-slate-50 px-3 py-3 text-center">
                   Sıra
                 </th>
-                <th className="sticky left-14 z-20 min-w-[190px] border-r border-slate-200 bg-slate-50 px-3 py-3">
+                <th className="sticky left-0 sm:left-14 z-20 min-w-[135px] sm:min-w-[190px] border-r border-slate-200 bg-slate-50 px-3 py-3">
                   Öğrenci
                 </th>
 
@@ -770,31 +812,31 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     className="border-r border-slate-200 px-3 py-3 text-right text-white"
                     style={{ backgroundColor: activeSubjectMeta.color }}
                   >
-                    Ort. {activeSubjectMeta.shortLabel}
+                    {averagePrefix}{activeSubjectMeta.shortLabel}
                   </th>
                 )}
 
                 <th
                   onClick={() => handleHeaderSortGeneral('avg_lgs')}
                   className={`cursor-pointer px-3 py-3 text-right transition-colors hover:bg-blue-100/70 ${
-                    selectedSubject === 'ALL' && generalMetric === 'avg_lgs'
+                    selectedSubject === 'ALL' && metric === 'avg_lgs'
                       ? 'bg-blue-100 text-blue-900'
                       : 'bg-blue-50/60 text-blue-900'
                   }`}
-                  title={'Ortalama ' + point + ' ile sırala'}
+                  title={averagePrefix + point + ' ile sırala'}
                 >
-                  Ort. {pointShort}
+                  {averagePrefix}{pointShort}
                 </th>
                 <th
                   onClick={() => handleHeaderSortGeneral('avg_net')}
                   className={`cursor-pointer border-r border-slate-200 px-3 py-3 text-right transition-colors hover:bg-blue-100/70 ${
-                    selectedSubject === 'ALL' && generalMetric === 'avg_net'
+                    selectedSubject === 'ALL' && metric === 'avg_net'
                       ? 'bg-blue-100 text-blue-900'
                       : 'bg-blue-50/60 text-blue-900'
                   }`}
                   title="Ortalama toplam nete göre sırala"
                 >
-                  Ort. Net
+                  {selectedExam ? "Toplam Net" : "Ort. Net"}
                 </th>
                 {SUBJECT_LIST.map((s) => {
                   const isActiveSubj = selectedSubject === s.key;
@@ -824,7 +866,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     title={`${idx + 1}. Deneme: ${ex.name} (${ex.examDate})`}
                   >
                     <div className="font-bold text-slate-800">
-                      {idx + 1}. Deneme
+                      {selectedExam ? 'Seçili Deneme' : `${idx + 1}. Deneme`}
                       {activeSubjectMeta ? ` (${activeSubjectMeta.shortLabel})` : ''}
                     </div>
                     <div className="max-w-[100px] truncate text-[10px] font-normal text-slate-500">
@@ -856,7 +898,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       }`}
                     >
                       {/* Sticky Rank */}
-                      <td className="sticky left-0 z-10 border-r border-slate-100 bg-inherit px-2 py-2.5 text-center">
+                      <td className="sm:sticky left-0 z-10 border-r border-slate-100 bg-inherit px-2 py-2.5 text-center">
                         <span
                           className={`inline-flex h-6 min-w-7 items-center justify-center rounded-md border px-1.5 font-mono text-[11px] font-bold tabular-nums ${getRankBadgeStyle(
                             displayRank
@@ -867,7 +909,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       </td>
 
                       {/* Sticky Student Name */}
-                      <td className="sticky left-14 z-10 border-r border-slate-200 bg-inherit px-3 py-2.5">
+                      <td className="sticky left-0 sm:left-14 z-10 border-r border-slate-200 bg-inherit px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
                           {isExpanded ? (
                             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-blue-600" />
@@ -875,11 +917,11 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                           )}
                           <div className="min-w-0">
-                            <div className="truncate font-bold text-slate-900">
+                            <div className="max-w-[160px] break-words font-bold text-slate-900">
                               {row.student.name}
                             </div>
                             <div className="font-mono text-[10px] text-slate-500 tabular-nums">
-                              {row.student.sinif} · No: {row.student.numara} ·{' '}
+                              {row.student.sinif} · No: {row.student.numara}{selectedExam ? '' : ' · '}
                               <span
                                 className={
                                   row.attendedCount < sortedExams.length
@@ -888,8 +930,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                 }
                                 title={`Bu öğrenci ${sortedExams.length} denemeden ${row.attendedCount} tanesine girdi; ortalamaları ${row.attendedCount}'e bölünerek hesaplandı.`}
                               >
-                                {row.attendedCount}/{sortedExams.length} deneme (÷{row.attendedCount})
+                                {selectedExam ? null : `${row.attendedCount}/${sortedExams.length} deneme (÷${row.attendedCount})`}
                               </span>
+                              {selectedExam && <> · {row.latestExam.toplam.dogru}D/{row.latestExam.toplam.yanlis}Y/{row.latestExam.toplam.bos}B</>}
                               {selectedClass !== 'ALL' ? ` · Okul #${row.schoolRank}` : ''}
                             </div>
                           </div>
@@ -1158,7 +1201,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-2 py-3 text-center text-[11px] text-slate-500">
                     ORT
                   </td>
-                  <td className="sticky left-14 z-10 border-r border-slate-300 bg-slate-100 px-3 py-3 text-xs">
+                  <td className="sticky left-0 sm:left-14 z-10 border-r border-slate-300 bg-slate-100 px-3 py-3 text-xs">
                     {selectedClass === 'ALL' ? 'Genel Ortalama' : `${selectedClass} Ortalaması`} (
                     {filteredRows.length} öğr.)
                   </td>
@@ -1220,19 +1263,19 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         </div>
       ) : (
         /* FULL MULTI-EXAM SUBJECT MATRIX TABLE (ORTALAMA | 1. Deneme | 2. Deneme | 3. Deneme ...) */
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className={`min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white ${embedded ? "order-4" : ""}`}>
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold text-slate-700">
                 <th
                   rowSpan={2}
-                  className="sticky left-0 z-20 w-12 border-r border-slate-200 bg-slate-100 px-2 py-2 text-center"
+                  className="sm:sticky left-0 z-20 w-12 border-r border-slate-200 bg-slate-100 px-2 py-2 text-center"
                 >
                   Sıra
                 </th>
                 <th
                   rowSpan={2}
-                  className="sticky left-12 z-20 min-w-[170px] border-r border-slate-300 bg-slate-100 px-3 py-2"
+                  className="sticky left-0 sm:left-12 z-20 min-w-[135px] sm:min-w-[170px] border-r border-slate-300 bg-slate-100 px-3 py-2"
                 >
                   Öğrenci
                 </th>
@@ -1240,9 +1283,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   colSpan={SUBJECT_LIST.length + 2}
                   className="border-r border-slate-300 bg-blue-100/80 px-3 py-2 text-center text-blue-900"
                 >
-                  GENEL ORTALAMA (Girdiği Deneme Sayısına Göre)
+                  {selectedExam ? "SEÇİLİ DENEME SONUÇLARI" : "GENEL ORTALAMA (Girdiği Deneme Sayısına Göre)"}
                 </th>
-                {sortedExams.map((ex, idx) => (
+                {!selectedExam && sortedExams.map((ex, idx) => (
                   <th
                     key={ex.id}
                     colSpan={SUBJECT_LIST.length + 2}
@@ -1282,7 +1325,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   {pointShort}
                 </th>
 
-                {sortedExams.map((ex) => (
+                {!selectedExam && sortedExams.map((ex) => (
                   <React.Fragment key={`sub_${ex.id}`}>
                     {SUBJECT_LIST.map((s) => (
                       <th
@@ -1314,7 +1357,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     onClick={() => onSelectStudent(row.student.id)}
                     className="cursor-pointer bg-white transition-colors hover:bg-blue-50/40"
                   >
-                    <td className="sticky left-0 z-10 border-r border-slate-100 bg-inherit px-2 py-2 text-center">
+                    <td className="sm:sticky left-0 z-10 border-r border-slate-100 bg-inherit px-2 py-2 text-center">
                       <span
                         className={`inline-flex h-5 min-w-6 items-center justify-center rounded border px-1 font-mono text-[10px] font-bold tabular-nums ${getRankBadgeStyle(
                           displayRank
@@ -1323,8 +1366,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                         {displayRank}
                       </span>
                     </td>
-                    <td className="sticky left-12 z-10 border-r border-slate-300 bg-inherit px-3 py-2">
-                      <div className="max-w-[160px] truncate font-bold text-slate-900">
+                    <td className="sticky left-0 sm:left-12 z-10 border-r border-slate-300 bg-inherit px-3 py-2">
+                      <div className="max-w-[160px] break-words font-bold text-slate-900">
                         {row.student.name}
                       </div>
                       <div className="font-mono text-[10px] text-slate-500 tabular-nums">
@@ -1334,7 +1377,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                             row.attendedCount < sortedExams.length ? 'font-semibold text-amber-700' : ''
                           }
                         >
-                          {row.attendedCount}/{sortedExams.length}D (÷{row.attendedCount})
+                          {selectedExam ? `${row.latestExam.toplam.dogru}D/${row.latestExam.toplam.yanlis}Y/${row.latestExam.toplam.bos}B` : `${row.attendedCount}/${sortedExams.length}D (÷${row.attendedCount})`}
                         </span>
                       </div>
                     </td>
@@ -1358,7 +1401,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       {formatTrNumber(row.avgLgs, 2)}
                     </td>
 
-                    {sortedExams.map((ex) => {
+                    {!selectedExam && sortedExams.map((ex) => {
                       const rec = row.examMap.get(ex.id);
                       return (
                         <React.Fragment key={`val_${ex.id}`}>
@@ -1399,7 +1442,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-2 py-2.5 text-center text-[10px] text-slate-500">
                     ORT
                   </td>
-                  <td className="sticky left-12 z-10 border-r border-slate-300 bg-slate-100 px-3 py-2.5 text-xs">
+                  <td className="sticky left-0 sm:left-12 z-10 border-r border-slate-300 bg-slate-100 px-3 py-2.5 text-xs">
                     Genel Ortalama ({filteredRows.length})
                   </td>
                   {SUBJECT_LIST.map((s) => (
@@ -1417,7 +1460,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     {formatTrNumber(footerAverages.avgLgs, 2)}
                   </td>
 
-                  {sortedExams.map((ex) => {
+                  {!selectedExam && sortedExams.map((ex) => {
                     const exAvg = footerAverages.perExam.get(ex.id);
                     return (
                       <React.Fragment key={`fex_${ex.id}`}>
@@ -1444,6 +1487,6 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           </table>
         </div>
       )}
-    </div>
+    </section>
   );
 };

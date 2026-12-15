@@ -1,5 +1,5 @@
 import { examPresentation } from '../utils/examPresentation';
-import type { LowerGrade } from '../types/exam';
+import type { ExamArchiveState, LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
@@ -22,7 +22,10 @@ import {
   StudentProgressSummary,
 } from '../utils/analytics';
 
+const AdvancedRanking = React.lazy(() => import('./LeaderboardView').then(module => ({ default: module.LeaderboardView })));
+
 interface StudentCardsViewProps {
+  archive?: ExamArchiveState;
   lowerGrade?: LowerGrade;
   initialExamId?: string;
   exams: ExamMeta[];
@@ -40,6 +43,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
   onOpenUpload,
   lowerGrade,
   initialExamId,
+  archive,
 }) => {
   const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP, point, pointShort } = examPresentation(lowerGrade);
   const sortedExams = useMemo(
@@ -80,6 +84,8 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
     () => (selectedExamId === 'ALL' ? null : sortedExams.find((e) => e.id === selectedExamId) ?? null),
     [sortedExams, selectedExamId]
   );
+
+  const rankingState = useMemo(() => ({ exams, students }), [exams, students]);
 
   const examParticipantCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -286,39 +292,40 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
       {/* Filter & Controls Toolbar */}
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          {/* Search */}
-          <div className="relative flex-1 lg:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Öğrenci adı veya okul numarası ara..."
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-            />
-          </div>
-
+          {viewMode === 'cards' && (
+            <div className="relative flex-1 lg:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Öğrenci adı veya okul numarası ara..."
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+          )}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            {/* Sort */}
-            <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-600">
-              <span>Sırala:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortKey)}
-                className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
-              >
-                <option value="lgs_desc">{showAverages ? ('Ortalama ' + point) : point} (Yüksek → Düşük)</option>
-                <option value="net_desc">{showAverages ? 'Ortalama Toplam Net' : 'Toplam Net'} (Yüksek → Düşük)</option>
-                <option value="rank_asc">{showAverages ? (lowerGrade ? 'Ortalama net sırası' : 'Ortalama LGS Sırası') : 'Okul Sırası'} (1 → Son)</option>
-                <option value="delta_desc">Önceki Denemeye Göre Gelişim (Δ Net)</option>
-                <option value="name_asc">İsim (A → Z)</option>
-              </select>
-            </label>
-
+            {viewMode === 'cards' && (
+              <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-600">
+                <span>Sırala:</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortKey)}
+                  className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="lgs_desc">{showAverages ? ('Ortalama ' + point) : point} (Yüksek → Düşük)</option>
+                  <option value="net_desc">{showAverages ? 'Ortalama Toplam Net' : 'Toplam Net'} (Yüksek → Düşük)</option>
+                  <option value="rank_asc">{showAverages ? (lowerGrade ? 'Ortalama net sırası' : 'Ortalama LGS Sırası') : 'Okul Sırası'} (1 → Son)</option>
+                  <option value="delta_desc">Önceki Denemeye Göre Gelişim (Δ Net)</option>
+                  <option value="name_asc">İsim (A → Z)</option>
+                </select>
+              </label>
+            )}
             {/* View mode toggle */}
             <div className="grid min-h-10 grid-cols-2 rounded-lg border border-slate-200 bg-slate-100 p-0.5 sm:inline-grid">
               <button
                 type="button"
+                aria-pressed={viewMode === 'cards'}
                 onClick={() => setViewMode('cards')}
                 className={`deneme-segment inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                   viewMode === 'cards'
@@ -331,6 +338,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === 'table'}
                 onClick={() => setViewMode('table')}
                 className={`deneme-segment inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                   viewMode === 'table'
@@ -345,50 +353,56 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
           </div>
         </div>
 
-        {/* Class filter segmented buttons (counts reflect ONLY selected exam's participants) */}
-        <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap">
-            <button
-              type="button"
-              onClick={() => setSelectedClass('ALL')}
-              className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
-                selectedClass === 'ALL'
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              Tümü ({enriched.length})
-            </button>
-            {classes.map((cls) => {
-              const count = enriched.filter((item) => item.student.sinif === cls).length;
-              return (
-                <button
-                  key={cls}
-                  type="button"
-                  onClick={() => setSelectedClass(cls)}
-                  className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
-                    selectedClass === cls
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {cls} ({count})
-                </button>
-              );
-            })}
+        {viewMode === 'cards' && (
+          <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap">
+              <button
+                type="button"
+                onClick={() => setSelectedClass('ALL')}
+                className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
+                  selectedClass === 'ALL'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Tümü ({enriched.length})
+              </button>
+              {classes.map((cls) => {
+                const count = enriched.filter((item) => item.student.sinif === cls).length;
+                return (
+                  <button
+                    key={cls}
+                    type="button"
+                    onClick={() => setSelectedClass(cls)}
+                    className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
+                      selectedClass === cls
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cls} ({count})
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {filtered.length} öğrenci gösteriliyor
+            </span>
           </div>
-          <span className="text-xs text-slate-500 tabular-nums">
-            {filtered.length} öğrenci gösteriliyor
-          </span>
-        </div>
+        )}
       </div>
 
-      {/* Empty Search Result */}
-      {filtered.length === 0 ? (
+      {viewMode === 'table' ? (
+        <React.Suspense fallback={<p role="status" className="px-4 py-5 text-sm text-slate-600">Sıralama hazırlanıyor…</p>}>
+          <AdvancedRanking embedded state={rankingState} archive={archive} selectedExam={activeExamMeta ?? undefined}
+            filters={{ query: searchQuery, setQuery: setSearchQuery, classroom: selectedClass, setClassroom: setSelectedClass }}
+            lowerGrade={lowerGrade} onSelectStudent={onSelectStudent} onOpenUpload={onOpenUpload} />
+        </React.Suspense>
+      ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           Seçili denemede arama kriterlerine uygun öğrenci bulunamadı.
         </div>
-      ) : viewMode === 'cards' ? (
+      ) : (
         /* Student Cards Grid */
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map(({ student, summary }) => {
@@ -551,85 +565,6 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
               </button>
             );
           })}
-        </div>
-      ) : (
-        /* Compact High-Density Bulk Table */
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full min-w-[980px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Öğrenci</th>
-                <th className="px-3 py-3">Şube</th>
-                <th className="px-3 py-3 text-right">Deneme</th>
-                {SUBJECT_LIST.map((s) => (
-                  <th key={s.key} className="px-2.5 py-3 text-right">
-                    {s.shortLabel} Net
-                  </th>
-                ))}
-                <th className="px-3 py-3 text-right">Top. D/Y/B</th>
-                <th className="px-3 py-3 text-right">{showAverages ? 'Ort. Top. Net' : 'Top. Net'}</th>
-                <th className="px-3 py-3 text-right">{showAverages ? ('Ort. ' + point) : point}</th>
-                <th className="px-3 py-3 text-right">{showAverages ? (lowerGrade ? 'Ort. Net Sırası' : 'Ort. LGS Sırası') : 'Okul Sıra'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {filtered.map(({ student, summary }) => {
-                const { latest, examCount, netDeltaPrev } = summary;
-                return (
-                  <tr
-                    key={student.id}
-                    onClick={() => onSelectStudent(student.id)}
-                    className="cursor-pointer transition-colors hover:bg-blue-50/40"
-                  >
-                    <td className="px-4 py-2.5">
-                      <div className="font-semibold text-slate-900">{student.name}</div>
-                      <div className="font-mono text-xs text-slate-400 tabular-nums">
-                        No: {student.numara}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 font-medium text-slate-700">{student.sinif}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs text-slate-500 tabular-nums">
-                      {examCount}
-                    </td>
-                    {SUBJECT_LIST.map((s) => {
-                      const sc = latest.subjects[s.key];
-                      return (
-                        <td
-                          key={s.key}
-                          className={`px-2.5 py-2.5 text-right font-mono text-xs tabular-nums ${
-                            sc.net < 0 ? 'font-semibold text-red-700' : 'text-slate-700'
-                          }`}
-                        >
-                          {formatTrNumber(sc.reported === false ? undefined : sc.net, 2)}
-                        </td>
-                      );
-                    })}
-                    <td className="px-3 py-2.5 text-right font-mono text-xs text-slate-500 tabular-nums">
-                      {latest.toplam.dogru}/{latest.toplam.yanlis}/{latest.toplam.bos}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-bold text-blue-700 tabular-nums">
-                      {formatTrNumber(showAverages ? summary.avgNet : latest.toplam.net, 2)}
-                      {!showAverages && netDeltaPrev !== undefined && (
-                        <span
-                          className={`ml-1 text-[11px] font-medium ${
-                            netDeltaPrev >= 0 ? 'text-emerald-700' : 'text-red-700'
-                          }`}
-                        >
-                          ({formatTrDelta(netDeltaPrev, 2)})
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 tabular-nums">
-                      {formatLgsScore(showAverages ? summary.avgLgs : latest.lgsPuan)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs text-slate-600 tabular-nums">
-                      {showAverages ? `#${averageRanks.get(student.id)}` : latest.dereceler.okul ? `#${latest.dereceler.okul}` : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
         </div>
       )}
     </div>
