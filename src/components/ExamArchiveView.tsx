@@ -145,12 +145,12 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           </p>
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-stretch">
+        <div className="deneme-actions grid w-full auto-rows-fr grid-cols-2 gap-2 md:grid-cols-3">
           <button
             type="button"
             onClick={() => exportSchoolArchiveToExcel(state)}
             disabled={state.exams.length === 0}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Tüm Arşivi Excel İndir (.xlsx)
@@ -158,7 +158,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           <button
             type="button"
             onClick={downloadExcelTemplate}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Download className="h-3.5 w-3.5" />
             Excel Şablonu
@@ -167,7 +167,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             type="button"
             onClick={handleExportBackup}
             disabled={state.exams.length === 0 && readBranchExams().length === 0 && !Object.values(archive.lowerGrades ?? {}).some(grade => grade.exams.length > 0)}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             Yedek Dosyasını İndir
@@ -176,7 +176,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             type="button"
             onClick={() => { jsonMode.current = 'cloud'; jsonInputRef.current?.click(); }}
             disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Upload className="h-3.5 w-3.5" />
             JSON Yükle ve Buluta Kaydet
@@ -184,7 +184,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           {onRestoreJsonLocal && <button type="button"
             onClick={() => { jsonMode.current = 'device'; jsonInputRef.current?.click(); }}
             disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40">
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40">
             <Upload className="h-3.5 w-3.5" /> JSON’u Cihaza Geri Yükle
           </button>}
           <input
@@ -197,7 +197,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           <button
             type="button"
             onClick={onOpenUpload}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
           >
             <FileUp className="h-3.5 w-3.5" />
             PDF / Excel Yükle
@@ -277,14 +277,14 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             </div>
           </div>
 
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-stretch">
+          <div className="deneme-actions grid w-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:max-w-lg">
             {cloud.user ? (
               <>
                 <button
                   type="button"
                   onClick={() => void cloud.backupNow()}
                   disabled={cloud.syncStatus === 'offline' || cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
-                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center bg-blue-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center bg-blue-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
                 >
                   <CloudUpload className="h-3.5 w-3.5" />
                   Buluta Yedekle
@@ -293,7 +293,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                   type="button"
                   onClick={() => void cloud.restoreFromCloud()}
                   disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
-                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
                 >
                   <CloudDownload className="h-3.5 w-3.5" />
                   Buluttan Geri Yükle
@@ -302,7 +302,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                   type="button"
                   onClick={() => void cloud.signOutFromCloud()}
                   disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
-                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-red-200 bg-red-50/70 px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   Çıkış Yap
@@ -314,7 +314,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                   type="button"
                   onClick={() => void cloud.signInWithGoogle()}
                   disabled={cloud.isSigningIn}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 text-center py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 text-center py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
                 >
                   {cloud.isSigningIn ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -328,7 +328,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                     type="button"
                     onClick={() => void cloud.signInWithGoogleRedirect()}
                     disabled={cloud.isSigningIn}
-                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
                   >
                     Yönlendirme ile Giriş (Mobil/PWA)
                   </button>
@@ -348,7 +348,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenUpload}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-center bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
               >
                 <FileUp className="h-3.5 w-3.5" />
                 PDF Yükle

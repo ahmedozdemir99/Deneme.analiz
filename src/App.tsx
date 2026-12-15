@@ -312,8 +312,8 @@ export default function App() {
         {role === 'error' ? (
           <>
             <p role="alert">Hesap yetkisi doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin.</p>
-            <button type="button" onClick={refreshAccess} className="mr-3 rounded-lg border px-3 py-2">Yeniden dene</button>
-            <button type="button" onClick={() => void cloud.signOutFromCloud()} className="rounded-lg border px-3 py-2">Çıkış yap</button>
+            <button type="button" onClick={refreshAccess} className="mr-3 min-h-11 rounded-lg border px-3 py-2">Yeniden dene</button>
+            <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
           </>
         ) : <p role="status">Hesap yetkisi kontrol ediliyor…</p>}
       </main>
@@ -326,6 +326,8 @@ export default function App() {
   }
 
   const schoolLabel = archive.exams[0]?.schoolName;
+
+  const uploadLabel = grade === 8 ? 'PDF / Excel Yükle' : `${grade}. Sınıfa Deneme Yükle`;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A]">
@@ -388,20 +390,20 @@ export default function App() {
             <PWAInstallButton />
             <button type="button"
               onClick={() => setScan({ loaded: true, open: true })}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 sm:w-auto py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 sm:w-auto py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
               <ScanLine className="size-4" />
               <span className="hidden sm:inline">Fotoğraftan PDF</span>
               <span className="sr-only">Tara</span>
             </button>
-            {grade === 8 && <button
+            <button
               type="button"
               onClick={() => setIsUploadOpen(true)}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1 sm:gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-2 sm:w-auto sm:px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+              aria-label={uploadLabel}
+              title={uploadLabel}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1 sm:gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-2 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
             >
               <FileUp className="h-4 w-4" />
-              <span className="hidden sm:inline">PDF / Excel Yükle</span>
-              <span className="sr-only">Yükle</span>
-            </button>}
+            </button>
           </div>
         </div>
 
@@ -435,14 +437,14 @@ export default function App() {
                   setActiveTab(item.id);
                   if (item.id !== 'students') setSelectedStudentId(null);
                 }}
-                className={`flex min-h-12 min-w-0 flex-col items-center gap-1 rounded-lg px-0.5 py-1.5 text-[10px] font-semibold leading-tight sm:justify-center sm:text-xs ${
+                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold leading-tight sm:text-xs ${
                   isActive
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 {item.icon}
-                <span className="max-w-full text-center">{item.label}</span>
+                <span className="max-w-full text-center wrap-break-word">{item.label}</span>
               </button>
             );
           })}
@@ -464,7 +466,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setBannerMessage(null)}
-              className="rounded p-1 hover:bg-black/5"
+              className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-black/5"
               aria-label="Bildirimi kapat"
             >
               <X className="h-3.5 w-3.5" />
@@ -475,8 +477,8 @@ export default function App() {
         <React.Suspense fallback={<ScreenLoading />}>
         {grade !== 8 ? (
           <>
-            <LowerGradesView key={grade} grade={grade} archive={scopedGrade(archive, grade)} onChange={saveLowerGrade} />
-            <button type="button" className="no-print mt-4 min-h-10 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800"
+            <LowerGradesView key={grade} grade={grade} archive={scopedGrade(archive, grade)} onChange={saveLowerGrade} uploadOpen={upload.open} onCloseUpload={() => setIsUploadOpen(false)} />
+            <button type="button" className="no-print mt-4 min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800"
               onClick={() => { changeGrade(8); setActiveTab('archive'); }}>Tüm sınıfların yedekleri</button>
           </>
         ) : activeTab === 'students' && selectedStudent ? (
@@ -550,7 +552,7 @@ export default function App() {
         </p>
       </footer>
 
-      {upload.loaded && <React.Suspense fallback={upload.open ? <ScreenLoading /> : null}>
+      {grade === 8 && upload.loaded && <React.Suspense fallback={upload.open ? <ScreenLoading /> : null}>
         <UploadModal
           isOpen={upload.open}
           onClose={() => setIsUploadOpen(false)}

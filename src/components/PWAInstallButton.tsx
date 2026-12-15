@@ -15,12 +15,12 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void install()}
-        className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border border-slate-300 bg-white px-2 sm:px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50"
+        className="inline-flex min-h-11 w-11 shrink-0 sm:w-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border border-slate-300 bg-white px-2 sm:px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50"
         title="Uygulamayı cihazınıza kurun"
       >
         <Download className="h-3.5 w-3.5 text-blue-700" />
         <span className="hidden sm:inline">Uygulamayı Kur</span>
-        <span className="sm:hidden">Kur</span>
+        <span className="sr-only sm:hidden">Kur</span>
       </button>
     );
   }
@@ -31,12 +31,12 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border border-slate-300 bg-white px-2 sm:px-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50"
+          className="inline-flex min-h-11 w-11 shrink-0 sm:w-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border border-slate-300 bg-white px-2 sm:px-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50"
           title="Ana Ekrana Ekle"
         >
           <Smartphone className="h-3.5 w-3.5 text-blue-700" />
           <span className="hidden sm:inline">Ana Ekrana Ekle</span>
-          <span className="sm:hidden">Kur</span>
+          <span className="sr-only sm:hidden">Kur</span>
         </button>
 
         {showIOSGuide && (

@@ -98,3 +98,27 @@
     overflow-wrap: anywhere;
   }
 }
+
+@layer components {
+  /* Screen actions and compact selectors have separate, consistent scales. */
+  .deneme-button,
+  .deneme-actions > button {
+    min-height: 2.75rem;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: center;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .deneme-segment {
+    min-height: 2.25rem;
+    min-width: 0;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  :is(.deneme-button, .deneme-segment, .deneme-actions > button) > svg {
+    flex-shrink: 0;
+  }
+}

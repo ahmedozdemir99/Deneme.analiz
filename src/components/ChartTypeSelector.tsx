@@ -47,7 +47,7 @@ export const ChartTypeSelector: React.FC<ChartTypeSelectorProps> = ({
 }) => {
   return (
     <div
-      className="no-print inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5"
+      className="no-print inline-flex max-w-full flex-wrap items-stretch gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5"
       role="group"
       aria-label="Grafik türü seçici"
     >
@@ -59,7 +59,7 @@ export const ChartTypeSelector: React.FC<ChartTypeSelectorProps> = ({
             key={kind}
             type="button"
             onClick={() => onChange(kind)}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+            className={`deneme-segment inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
               active
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'

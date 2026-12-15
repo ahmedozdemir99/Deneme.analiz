@@ -58,7 +58,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
         onClick={() => void cloud.signInWithGoogle()}
         disabled={cloud.isSigningIn}
         title="Google ile giriş yaparak mevcut yedeğinizi açın ve yeni denemeleri yedekleyin"
-        className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border border-slate-300 bg-white px-2 sm:px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 disabled:opacity-50"
+        className="inline-flex min-h-11 w-11 shrink-0 sm:w-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border border-slate-300 bg-white px-2 sm:px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 disabled:opacity-50"
       >
         {cloud.isSigningIn ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
@@ -66,7 +66,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
           <Cloud className="h-3.5 w-3.5 text-blue-600" />
         )}
         <span className="hidden sm:inline">Bulut Yedek</span>
-        <span className="sm:hidden">Bulut</span>
+        <span className="sr-only sm:hidden">Bulut</span>
       </button>
     );
   }
@@ -80,7 +80,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border px-2 sm:px-2.5 text-xs font-semibold transition-colors ${
+        className={`inline-flex min-h-11 w-11 shrink-0 sm:w-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg sm:gap-1.5 border px-2 sm:px-2.5 text-xs font-semibold transition-colors ${
           isError
             ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100'
             : isOffline
@@ -146,7 +146,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               type="button"
               onClick={() => void cloud.backupNow()}
               disabled={isBusy || isOffline}
-              className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
+              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
             >
               {isBusy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -160,7 +160,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               type="button"
               onClick={() => void cloud.restoreFromCloud()}
               disabled={isBusy}
-              className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
             >
               <CloudDownload className="h-3.5 w-3.5" />
               Buluttan Geri Yükle
@@ -173,7 +173,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
                 await cloud.signOutFromCloud();
               }}
               disabled={isBusy}
-              className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50/70 px-3 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
+              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50/70 px-3 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50"
             >
               <LogOut className="h-3.5 w-3.5" />
               Çıkış Yap

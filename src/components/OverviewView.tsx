@@ -303,7 +303,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <button
           type="button"
           onClick={onOpenUpload}
-          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          className="deneme-button mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
         >
           <FileUp className="h-4 w-4" />
           PDF Yükle
@@ -387,7 +387,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <button
               type="button"
               onClick={onOpenUpload}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              className="deneme-button inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
             >
               <FileUp className="h-3.5 w-3.5" />
               2. Deneme PDF Yükleyerek Karşılaştır
@@ -578,7 +578,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setClassChartMetric('avgLgs')}
-                  className={`rounded-md px-2 py-1 font-semibold ${
+                  className={`deneme-segment rounded-md px-2 py-1 font-semibold ${
                     classChartMetric === 'avgLgs'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600'
@@ -589,7 +589,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setClassChartMetric('avgToplamNet')}
-                  className={`rounded-md px-2 py-1 font-semibold ${
+                  className={`deneme-segment rounded-md px-2 py-1 font-semibold ${
                     classChartMetric === 'avgToplamNet'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600'
@@ -983,7 +983,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   type="button"
                   aria-pressed={trendMode === mode}
                   onClick={() => setTrendMode(mode)}
-                  className={`rounded-md px-2.5 py-1 font-semibold ${
+                  className={`deneme-segment rounded-md px-2.5 py-1 font-semibold ${
                     trendMode === mode ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
@@ -1127,7 +1127,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <button
               type="button"
               onClick={toggleAllClasses}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`deneme-button inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 showStudentRows
                   ? 'border-slate-900 bg-slate-900 text-white'
                   : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -1140,7 +1140,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <button
               type="button"
               onClick={() => exportSchoolArchiveToExcel(state, activeExam?.id, compareExam?.id)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+              className="deneme-button inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Excel (.xlsx)

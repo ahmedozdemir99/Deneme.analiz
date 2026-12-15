@@ -1,24 +1,22 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, ChartNoAxesColumn, FileUp, FolderArchive, Trophy, Users } from 'lucide-react';
+import { BookOpen, ChartNoAxesColumn, FolderArchive, Trophy, Users } from 'lucide-react';
 import { UploadModal } from '../components/UploadModal';
 import { SUBJECT_LIST, type ExamArchiveState, type LowerGrade, type ParsedExamBundle, type StudentExamRecord } from '../types/exam';
 import { deleteExamFromState, mergeExamBundle, renameExamInState } from '../utils/storage';
 import { requireLowerGradeBundle } from './lowerGradeImport';
 import { formatTrNumber as n } from '../utils/analytics';
 
-type Props = { grade: LowerGrade; archive: ExamArchiveState; onChange: (archive: ExamArchiveState) => boolean };
+type Props = { grade: LowerGrade; archive: ExamArchiveState; onChange: (archive: ExamArchiveState) => boolean; uploadOpen: boolean; onCloseUpload: () => void };
 type Mode = 'cards' | 'rank' | 'summary' | 'archive';
-const tabClasses = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors';
+const tabClasses = 'deneme-button inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors';
 const cardClasses = 'min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
-const actionClasses = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800';
 const mean = (rows: StudentExamRecord[]) => rows.length ? rows.reduce((sum,row) => sum + row.toplam.net, 0) / rows.length : undefined;
 const resultsFor = (records: StudentExamRecord[], examId: string) => examId ? records.filter(r => r.examId === examId) : records;
 const hasScore = (number: number) => Number.isFinite(number) && number > 0;
 const gradeSubjectLabel = (key: string, original: string) => key === 'tarih' ? 'Sosyal Bilgiler' : original;
 
-export function LowerGradesView({ grade, archive, onChange }: Props) {
+export function LowerGradesView({ grade, archive, onChange, uploadOpen, onCloseUpload }: Props) {
   const [mode, setMode] = useState<Mode>('cards');
-  const [upload, setUpload] = useState(false);
   const [exam, setExam] = useState('');
   const [section, setSection] = useState('');
   const [search, setSearch] = useState('');
@@ -87,15 +85,13 @@ export function LowerGradesView({ grade, archive, onChange }: Props) {
   const labelClass = 'flex min-w-0 flex-col gap-1 text-xs font-semibold text-slate-600';
   const selectClass = 'min-h-11 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900';
   return <section className="space-y-5" aria-label={`${grade}. sınıf deneme analizi`}>
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><p className="text-xs font-bold uppercase tracking-wide text-blue-700">Ara Sınıflar</p>
+    <div>
+      <p className="text-xs font-bold uppercase tracking-wide text-blue-700">Ara Sınıflar</p>
         <h1 className="text-2xl font-extrabold text-slate-950">{grade}. Sınıf Deneme Analizi</h1>
         <p className="mt-1 text-sm text-slate-600">Sıralama toplam nete göre yapılır. Puan yalnızca sonuç dosyasında varsa gösterilir.</p>
-      </div>
-      <button type="button" className={actionClasses} onClick={() => setUpload(true)}><FileUp className="size-4" /> Deneme Yükle</button>
     </div>
     {message && <p role="status" className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">{message}</p>}
-    <nav className="flex flex-wrap gap-2" aria-label="Ara sınıf bölümleri">
+    <nav className="grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Ara sınıf bölümleri">
       {tabs.map(({ id, text, Icon }) => <button key={id} type="button" aria-pressed={mode === id}
         className={`${tabClasses} ${mode === id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-blue-50'}`}
         onClick={() => { setMode(id); setStudent(null); }}><Icon className="size-4" />{text}</button>)}
@@ -141,7 +137,7 @@ export function LowerGradesView({ grade, archive, onChange }: Props) {
           {exam && <th scope="col" className="p-2">Dosyadaki puan</th>}
         </tr></thead><tbody>{ranking.map(({ profile, selected, net }, idx) => <tr className="border-b border-slate-100" key={profile.id}>
           <td className="p-2">{(ranking.findIndex(row => row.net === net) || 0) + 1}</td>
-          <td className="p-2"><button type="button" className="min-h-10 text-left font-semibold text-blue-800 hover:underline" onClick={() => { setMode('cards'); setStudent(profile.id); }}>{profile.name}</button></td>
+          <td className="p-2"><button type="button" className="min-h-11 text-left font-semibold text-blue-800 hover:underline" onClick={() => { setMode('cards'); setStudent(profile.id); }}>{profile.name}</button></td>
           <td className="p-2">{profile.sinif}</td><td className="p-2">{selected.length}</td><td className="p-2 font-semibold">{n(net)}</td>
           {exam && <td className="p-2">{hasScore(selected[0].lgsPuan) ? n(selected[0].lgsPuan) : '—'}</td>}
         </tr>)}</tbody></table>
@@ -173,7 +169,7 @@ export function LowerGradesView({ grade, archive, onChange }: Props) {
           <input aria-label="Yeni deneme adı" value={rename.name} onChange={event => setRename({ id: e.id, name: event.target.value })} className={selectClass} required />
           <button type="submit" className={`${tabClasses} border-blue-700 bg-blue-700 text-white`}>Kaydet</button>
           <button type="button" className={`${tabClasses} border-slate-200`} onClick={() => setRename(null)}>İptal</button>
-        </form> : <div className="flex flex-wrap gap-2">
+        </form> : <div className="grid w-full auto-rows-fr grid-cols-3 gap-2 sm:w-auto">
           <button type="button" className={`${tabClasses} border-slate-200`} onClick={() => { setExam(e.id); setMode('cards'); }}>Sonuçlar</button>
           <button type="button" className={`${tabClasses} border-slate-200`} onClick={() => setRename({id:e.id,name:e.name})}>Adı Düzenle</button>
           <button type="button" className={`${tabClasses} border-rose-200 text-rose-800`} onClick={() => remove(e.id)}>Kaldır</button>
@@ -181,7 +177,7 @@ export function LowerGradesView({ grade, archive, onChange }: Props) {
       </article>)}
       <p className="text-sm text-slate-600">Bulut ve dosya yedekleri uygulamanın ortak yedekleme menüsünden alınır.</p>
     </div>}
-    {upload && <UploadModal isOpen onClose={() => setUpload(false)} lowerGrade={grade} existingExams={exams}
+    {uploadOpen && <UploadModal isOpen onClose={onCloseUpload} lowerGrade={grade} existingExams={exams}
       nextExamOrder={Math.max(0, ...exams.map(e => e.examOrder)) + 1} onBundlesParsed={importBundles} />}
   </section>;
 }

@@ -405,12 +405,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         {/* Footer */}
         <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-6 sm:py-3.5">
 
-          <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto">
+          <div className="grid w-full auto-rows-fr grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-stretch gap-2 sm:flex sm:w-auto">
             <button
               type="button"
               onClick={handleClose}
               disabled={isParsing}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40"
+              className="deneme-button rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40"
             >
               {resultSummary ? 'Tamam' : 'İptal'}
             </button>
@@ -418,7 +418,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               type="button"
               onClick={handleParseAll}
               disabled={selectedFiles.length === 0 || isParsing}
-              className="min-w-0 rounded-lg bg-blue-700 px-3 py-2 text-sm sm:px-4 font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+              className="deneme-button rounded-lg bg-blue-700 px-3 py-2 text-sm sm:px-4 font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isParsing ? 'Okunuyor...' : 'Analiz Et ve Arşive Ekle'}
             </button>

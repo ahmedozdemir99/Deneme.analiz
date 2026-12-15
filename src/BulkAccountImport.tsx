@@ -53,7 +53,7 @@ export function BulkAccountImport() {
       <div className="mt-3 space-y-3">
         <p className="text-sm text-slate-600">Excel veya CSV dosyasına E-posta ve Rol, öğrenci satırlarına ayrıca Okul No yazın. E-posta, girişte kullanılacak Google hesabına ait olmalı.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={download} className="min-h-10 rounded-lg border px-3 text-sm">Excel şablonunu indir</button>
+          <button type="button" onClick={download} className="min-h-11 rounded-lg border px-3 text-sm">Excel şablonunu indir</button>
           <button type="button" onClick={() => fileInput.current?.click()} disabled={busy} className="min-h-10 rounded-lg border px-3 text-sm disabled:opacity-50">Dosya seç</button>
           <input ref={fileInput} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(event) => {
             const file = event.target.files?.[0];

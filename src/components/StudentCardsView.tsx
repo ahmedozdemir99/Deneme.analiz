@@ -176,7 +176,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
         <button
           type="button"
           onClick={onOpenUpload}
-          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+          className="deneme-button mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
         >
           <FileUp className="h-4 w-4" />
           İlk Deneme Dosyasını Yükle
@@ -313,7 +313,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('cards')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`deneme-segment inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                   viewMode === 'cards'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -325,7 +325,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`deneme-segment inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                   viewMode === 'table'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -344,7 +344,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedClass('ALL')}
-              className={`min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
+              className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
                 selectedClass === 'ALL'
                   ? 'bg-slate-900 text-white'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -359,7 +359,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
                   key={cls}
                   type="button"
                   onClick={() => setSelectedClass(cls)}
-                  className={`min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
+                  className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
                     selectedClass === cls
                       ? 'bg-slate-900 text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'

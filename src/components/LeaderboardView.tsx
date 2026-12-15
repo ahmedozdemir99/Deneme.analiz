@@ -357,7 +357,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         <button
           type="button"
           onClick={onOpenUpload}
-          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+          className="deneme-button mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
         >
           <FileUp className="h-4 w-4" />
           Deneme PDF / Excel Yükle
@@ -386,7 +386,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           <button
             type="button"
             onClick={() => setShowChart((prev) => !prev)}
-            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs sm:px-3 font-semibold transition-colors ${
+            className={`deneme-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs sm:px-3 font-semibold transition-colors ${
               showChart
                 ? 'border-blue-700 bg-blue-700 text-white'
                 : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -399,7 +399,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           <button
             type="button"
             onClick={() => exportLeaderboardToExcel(sortedExams, filteredRows)}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1.5 text-center text-xs sm:px-3 font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+            className="deneme-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1.5 text-center text-xs sm:px-3 font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Excel İndir (.xlsx)
@@ -554,7 +554,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             <button
               type="button"
               onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="deneme-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
               title="Sıralama yönünü değiştir"
             >
               {sortDirection === 'desc' ? (
@@ -574,7 +574,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('summary')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-center sm:px-2.5 text-xs font-semibold transition-colors ${
+                className={`deneme-segment inline-flex items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-center sm:px-2.5 text-xs font-semibold transition-colors ${
                   viewMode === 'summary'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -586,7 +586,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('full_matrix')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-center sm:px-2.5 text-xs font-semibold transition-colors ${
+                className={`deneme-segment inline-flex items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-center sm:px-2.5 text-xs font-semibold transition-colors ${
                   viewMode === 'full_matrix'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -623,7 +623,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 key={s.key}
                 type="button"
                 onClick={() => setSelectedSubject(s.key)}
-                className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-center text-xs font-semibold transition-colors sm:px-2.5 ${
+                className={`deneme-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-center text-xs font-semibold transition-colors sm:px-2.5 ${
                   isSelected
                     ? 'border-transparent text-white shadow-xs'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
@@ -657,7 +657,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedClass('ALL')}
-              className={`min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
+              className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
                 selectedClass === 'ALL'
                   ? 'bg-slate-900 text-white'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -672,7 +672,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   key={cls}
                   type="button"
                   onClick={() => setSelectedClass(cls)}
-                  className={`min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
+                  className={`deneme-segment min-h-9 rounded-md px-2.5 text-center text-xs font-medium transition-colors tabular-nums ${
                     selectedClass === cls
                       ? 'bg-slate-900 text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1044,7 +1044,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectStudent(row.student.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 hover:border-blue-300 hover:bg-blue-50"
+                          className="deneme-segment inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 hover:border-blue-300 hover:bg-blue-50"
                           title="Öğrenci kartını aç"
                         >
                           Aç
