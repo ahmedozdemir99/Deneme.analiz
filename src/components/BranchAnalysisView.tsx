@@ -2,7 +2,7 @@ import { LowerBranchArchiveControls } from '../standalone/LowerBranchArchiveCont
 import { examPresentation } from '../utils/examPresentation';
 import { lowerGradeClass } from '../standalone/lowerGradeImport';
 import { branchStudentId } from '../utils/branchHistory';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileUp } from 'lucide-react';
 import { type LowerGrade, type SubjectKey } from '../types/exam';
 import { downloadBranchTemplate, parseBranchExcel } from '../utils/branchAnalysis';
@@ -13,6 +13,8 @@ import { BranchArchiveControls } from './BranchArchiveControls';
 import { BranchHistory } from './BranchHistory';
 import { BranchReport } from './BranchReport';
 import { parseBranchPdf } from '../utils/pdfParser';
+
+const ZipGradeOpticalPanel = lazy(() => import('./ZipGradeOpticalPanel').then(module => ({ default: module.ZipGradeOpticalPanel })));
 
 const field = 'mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
 const panel = 'min-w-0 [overflow-wrap:anywhere] rounded-xl border border-slate-200 bg-white p-4 sm:p-5';
@@ -46,6 +48,33 @@ export function BranchAnalysisView({ scope }: { scope?: ScopedBranchArchive } = 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [entry, setEntry] = useState<'results'|'optical'>('results');
+  const [opticalOpened, setOpticalOpened] = useState(false);
+  const reportRef = useRef<HTMLElement>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const jumpTo = (target: HTMLElement | null) => {
+    target?.scrollIntoView({block:'start'});
+    target?.focus({preventScroll:true});
+  };
+  const saveOptical = async (draft: Omit<BranchExam, 'id'>) => {
+    const fingerprint = new TextEncoder().encode(JSON.stringify(draft));
+    const id = await resultFileId(fingerprint.buffer, 'zipgrade_'+draft.subject);
+    const item:BranchExam={...draft,id};
+    const result = await withUploadLock('branch', () => {
+      const imported = importBranchExam(readArchive(), item);
+      if (!imported.duplicate) updateArchive(current => importBranchExam(current, item).exams);
+      return imported;
+    });
+    setExams(result.exams);
+    setExamId(result.id);
+    setFilter(draft.subject);
+    setClassroom('');
+    requestAnimationFrame(() => {
+      reportRef.current?.scrollIntoView({block:'start'});
+      reportRef.current?.focus({preventScroll:true});
+    });
+    return result.duplicate ? 'Bu sonuçlar arşivde zaten kayıtlı.' : draft.results.length+' öğrenci sonucu Branş Analizi’ne eklendi.';
+  };
   const filteredExams = useMemo(() => filter === 'all' ? exams : exams.filter((item) => item.subject === filter), [exams, filter]);
   const exam = filteredExams.find((item) => item.id === examId) ?? filteredExams[0];
   const classrooms = useMemo(
@@ -59,12 +88,21 @@ export function BranchAnalysisView({ scope }: { scope?: ScopedBranchArchive } = 
 
   return (
     <div className="min-w-0 space-y-5">
-      {exams.length > 0 && <BranchHistory lowerGrade={lowerGrade} exams={exams} filter={filter} onFilterChange={(value) => {
-        setFilter(value);
-        setClassroom('');
-      }} />}
       <section className={panel}>
         <h1 className="text-xl font-bold text-slate-900">Branş Denemesi Analizi</h1>
+        <nav aria-label="Branş analizinde sonuç ekleme" className="my-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button type="button" aria-pressed={entry==='results'} disabled={busy}
+            className={`branch-action ${entry==='results'?'border-blue-700 bg-blue-700 text-white':'border-slate-300 bg-white text-blue-800'}`}
+            onClick={()=>setEntry('results')}>Sonuç Dosyası Yükle</button>
+          <button type="button" aria-pressed={entry==='optical'} disabled={busy}
+            className={`branch-action ${entry==='optical'?'border-blue-700 bg-blue-700 text-white':'border-slate-300 bg-white text-blue-800'}`}
+            onClick={()=>{setEntry('optical');setOpticalOpened(true);}}>ZipGrade Optik Oku</button>
+        </nav>
+        {exams.length > 0 && <div className="mb-3 flex flex-wrap gap-x-4">
+          <button type="button" onClick={()=>jumpTo(reportRef.current)} className="min-h-11 text-sm font-semibold text-blue-800 underline">Deneme Sonuçlarına Git</button>
+          <button type="button" onClick={()=>jumpTo(historyRef.current)} className="min-h-11 text-sm font-semibold text-blue-800 underline">Branş Geçmişine Git</button>
+        </div>}
+        <div hidden={entry!=='results'}>
         <p className="mt-1 text-sm text-slate-600">Tek dersin metin tabanlı sonuç listesini, ZipGrade sonuç PDF’sini veya Excel dosyasını yükleyin. Soru bazında analiz için S1, S2, … sütunlarına D, Y veya B yazın. Branş sonuçları bu tarayıcıda kendi arşivine kaydedilir.</p>
         <form className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={async (event) => {
           event.preventDefault();
@@ -148,9 +186,21 @@ export function BranchAnalysisView({ scope }: { scope?: ScopedBranchArchive } = 
           {notice && <p role="status" className="text-sm font-medium text-slate-700 sm:col-span-2 lg:col-span-3">{notice}</p>}
           {error && <p role="alert" className="text-sm font-medium text-red-700 sm:col-span-2 lg:col-span-3">{error}</p>}
         </form>
+        </div>
+        {opticalOpened && <div hidden={entry!=='optical'}>
+          <Suspense fallback={<p className="text-sm text-slate-600">Optik okuyucu açılıyor…</p>}>
+            <ZipGradeOpticalPanel grade={lowerGrade} busy={busy} archive={exams} onSave={saveOptical}/>
+          </Suspense>
+        </div>}
       </section>
+      {exams.length > 0 && <div ref={historyRef} tabIndex={-1} className="scroll-mt-32" role="region" aria-label="Branş geçmişi">
+        <BranchHistory lowerGrade={lowerGrade} exams={exams} filter={filter} onFilterChange={(value) => {
+          setFilter(value);
+          setClassroom('');
+        }} />
+      </div>}
 
-      {exam && <section className={panel}>
+      {exam && <section ref={reportRef} tabIndex={-1} aria-label="Branş denemesi sonuçları" className={panel+' scroll-mt-32'}>
         <div className="flex flex-wrap items-end gap-3">
           <label className="w-full min-w-0 text-sm font-semibold sm:w-auto sm:flex-1">Branş arşivi
             <select value={exam.id} className={field} onChange={(event) => {
