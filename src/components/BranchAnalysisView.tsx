@@ -96,14 +96,14 @@ export function BranchAnalysisView({ scope }: { scope?: ScopedBranchArchive } = 
             onClick={()=>setEntry('results')}>Sonuç Dosyası Yükle</button>
           <button type="button" aria-pressed={entry==='optical'} disabled={busy}
             className={`branch-action ${entry==='optical'?'border-blue-700 bg-blue-700 text-white':'border-slate-300 bg-white text-blue-800'}`}
-            onClick={()=>{setEntry('optical');setOpticalOpened(true);}}>ZipGrade Optik Oku</button>
+            onClick={()=>{setEntry('optical');setOpticalOpened(true);}}>Optik Form Oku</button>
         </nav>
         {exams.length > 0 && <div className="mb-3 flex flex-wrap gap-x-4">
           <button type="button" onClick={()=>jumpTo(reportRef.current)} className="min-h-11 text-sm font-semibold text-blue-800 underline">Deneme Sonuçlarına Git</button>
           <button type="button" onClick={()=>jumpTo(historyRef.current)} className="min-h-11 text-sm font-semibold text-blue-800 underline">Branş Geçmişine Git</button>
         </div>}
         <div hidden={entry!=='results'}>
-        <p className="mt-1 text-sm text-slate-600">Tek dersin metin tabanlı sonuç listesini, ZipGrade sonuç PDF’sini veya Excel dosyasını yükleyin. Soru bazında analiz için S1, S2, … sütunlarına D, Y veya B yazın. Branş sonuçları bu tarayıcıda kendi arşivine kaydedilir.</p>
+        <p className="mt-1 text-sm text-slate-600">Tek dersin metin tabanlı sonuç listesini, optik sonuç PDF’sini veya Excel dosyasını yükleyin. Soru bazında analiz için S1, S2, … sütunlarına D, Y veya B yazın. Branş sonuçları bu tarayıcıda kendi arşivine kaydedilir.</p>
         <form className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={async (event) => {
           event.preventDefault();
           if (!file || busy) return;

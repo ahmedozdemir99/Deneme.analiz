@@ -1824,7 +1824,7 @@ function readZipGradeBranchPage(lines: LineCluster[], options: BranchOptions): B
   const pointsX = labels.find(({ str }) => normalizeTurkish(str) === 'PTS')!.x;
   const possibleX = labels.find(({ str }) => normalizeTurkish(str) === 'POSS')!.x;
   if (!(numberX < keyX && keyX < studentX && studentX < pointsX && pointsX < possibleX)) {
-    throw new Error('ZipGrade soru tablosunun sütunları okunamadı.');
+    throw new Error('Optik sonuç tablosunun sütunları okunamadı.');
   }
 
   const studentFields = new Map<string, string>();
@@ -1835,7 +1835,7 @@ function readZipGradeBranchPage(lines: LineCluster[], options: BranchOptions): B
   }
   const studentName = studentFields.get('OGRENCI') ?? studentFields.get('OGRENCI ADI') ??
     studentFields.get('STUDENT') ?? studentFields.get('STUDENT NAME');
-  if (!studentName) throw new Error('ZipGrade öğrenci adı okunamadı.');
+  if (!studentName) throw new Error('Optik sonuç dosyasında öğrenci adı okunamadı.');
 
   const marks: BranchItems = {};
   const edges = [numberX - 14, (numberX + keyX) / 2, (keyX + studentX) / 2,
@@ -1849,7 +1849,7 @@ function readZipGradeBranchPage(lines: LineCluster[], options: BranchOptions): B
     const possible = parseTrNumber(cells[4]);
     if (earned === null || possible === null || possible <= 0 ||
         (earned !== 0 && Math.abs(earned - possible) > 1e-6) || marks[question]) {
-      throw new Error(`ZipGrade tablosunda ${question}. sorunun puanı geçersiz, kısmi veya yinelenmiş.`);
+      throw new Error(`Optik sonuç tablosunda ${question}. sorunun puanı geçersiz, kısmi veya yinelenmiş.`);
     }
     const answer = normalizeTurkish(cells[2]);
     marks[question] = earned > 0 ? 'D' : !answer || answer === 'BOS' || answer === 'BLANK' ? 'B' : 'Y';
@@ -1857,7 +1857,7 @@ function readZipGradeBranchPage(lines: LineCluster[], options: BranchOptions): B
 
   const questions = Object.keys(marks).length;
   if (questions !== options.questionCount || Array.from({ length: questions }, (_, index) => index + 1).some((n) => !marks[n])) {
-    throw new Error(`ZipGrade sayfasında ${questions} soru okundu. Soru sayısını kontrol edin ve eksiksiz sonuç PDF’sini seçin.`);
+    throw new Error(`Optik sonuç sayfasında ${questions} soru okundu. Soru sayısını kontrol edin ve eksiksiz sonuç PDF’sini seçin.`);
   }
   return {
     name: studentName,

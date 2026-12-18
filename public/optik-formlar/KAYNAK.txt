@@ -1,12 +1,16 @@
-Kaynak: ZipGrade LLC. PDF’ler özgün ve değiştirilmemiştir.
-Lisans bilgisi her özgün belgenin üzerinde yer alır (Creative Commons Attribution–ShareAlike).
-Ana kaynak: https://www.zipgrade.com/forms/
-https://content.zipgrade.com/static/pdfs/ZipGrade20QuestionV2.pdf
-https://content.zipgrade.com/static/pdfs/ZipGrade20Question2PerPageV2.pdf
-https://content.zipgrade.com/static/pdfs/ZipGrade50QuestionV2.pdf
-https://content.zipgrade.com/static/pdfs/ZipGrade100QuestionV2.pdf
+Deneme Analiz optik cevap formları
 
-zipgrade-20-dokuzlu-a4.pdf: ZipGrade LLC’nin ZipGrade20QuestionV2.pdf formundan dokuz kopya
-A4’e yerleştirildi; kesim çizgileri ile Türkçe başlık ve kimlik satırı eklendi.
-Kaynak: https://content.zipgrade.com/static/pdfs/ZipGrade20QuestionV2.pdf
-Uyarlama da CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/
+Kaynak: ZipGrade LLC. Standart V2 formlarından uyarlanmıştır.
+Bu uyarlama Deneme Analiz içindir; ZipGrade LLC tarafından onaylandığı anlamına gelmez.
+Lisans: Creative Commons Attribution–ShareAlike 3.0
+https://creativecommons.org/licenses/by-sa/3.0/
+Ana kaynak: https://www.zipgrade.com/forms/
+
+Özgün 20 soruluk form: https://content.zipgrade.com/static/pdfs/ZipGrade20QuestionV2.pdf
+Özgün ikili form: https://content.zipgrade.com/static/pdfs/ZipGrade20Question2PerPageV2.pdf
+Özgün 50 soruluk form: https://content.zipgrade.com/static/pdfs/ZipGrade50QuestionV2.pdf
+Özgün 100 soruluk form: https://content.zipgrade.com/static/pdfs/ZipGrade100QuestionV2.pdf
+
+Değişiklikler: Reklam ve büyük logolar kaldırıldı; 50/100 soruda “Okul No” etiketi
+eklendi. Dokuzlu sürüme Türkçe başlıklar ve kesim çizgileri eklendi.
+Optik işaretler ve cevap baloncuklarının konumu tüm sürümlerde korundu.
