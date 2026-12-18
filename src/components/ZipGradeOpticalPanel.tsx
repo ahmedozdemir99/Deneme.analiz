@@ -9,6 +9,12 @@ import type { LowerGrade, SubjectKey } from '../types/exam';
 const field='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
 const button='branch-action inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold';
 const letters='ABCDE';
+const formDownloads = [
+  { file:'zipgrade-20-v2.pdf', label:'20 soru · tek form' },
+  { file:'zipgrade-20-cift-v2.pdf', label:'20 soru · sayfada 2 form' },
+  { file:'zipgrade-50-v2.pdf', label:'50 soru · okul numaralı' },
+  { file:'zipgrade-100-v2.pdf', label:'100 soru · okul numaralı' },
+] as const;
 const okClass=(raw:string,grade:number)=>{
   if(!raw.trim())return '';
   const value=normalizeClassName(/^\s*[A-ZÇĞİÖŞÜ]+\s*$/iu.test(raw)?grade+'-'+raw.trim():raw);
@@ -93,7 +99,15 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
   return <section aria-labelledby={uid} className="min-w-0 rounded-xl border border-blue-200 bg-blue-50/50 p-3 sm:p-4">
     <h2 id={uid} className="flex items-center gap-2 text-base font-bold text-slate-900"><ScanLine aria-hidden="true" className="size-5 shrink-0 text-blue-700"/> ZipGrade Optik Form Oku</h2>
     <p className="my-2 text-sm text-slate-600">Standart ZipGrade V2 formunu fotoğraftan veya PDF’den cihazında oku. El yazısı ad ve şubeyi kontrol edip gir. ZipGrade hesabı ya da ücretli servis gerekmez.</p>
-    <a href="https://www.zipgrade.com/forms/" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">Resmî boş formlar</a>
+    <section aria-labelledby={uid+'-download'} className="mb-4 rounded-lg border border-slate-200 bg-white p-3">
+      <h3 id={uid+'-download'} className="text-sm font-bold text-slate-900">Öğrenciye dağıtmak için boş form indir</h3>
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {formDownloads.map(({file,label})=><a key={file} href={'/optik-formlar/'+file} download={file}
+          className={button+' border-blue-200 bg-blue-50 text-center text-blue-900'}>{label} · PDF indir</a>)}
+      </div>
+      <p className="mt-2 text-xs text-slate-700">Beyaz kâğıda yazdır. Siyah hizalama kareleri kesilmesin. Öğrenci adını ve şubesini yazsın; 50 ve 100 soruluk formlarda okul numarasını da kodlasın.</p>
+      <p className="mt-1 text-xs text-slate-600">Kaynak: <a href="https://www.zipgrade.com/forms/" target="_blank" rel="noreferrer" className="underline">ZipGrade LLC · özgün V2 formları</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer" className="underline">CC BY-SA</a>.</p>
+    </section>
     <form className="space-y-4" onSubmit={async(e)=>{
       e.preventDefault(); if(locked||!sheets.length)return;
       setMessage('');setStatus('');
