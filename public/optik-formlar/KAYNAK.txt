@@ -5,3 +5,8 @@ https://content.zipgrade.com/static/pdfs/ZipGrade20QuestionV2.pdf
 https://content.zipgrade.com/static/pdfs/ZipGrade20Question2PerPageV2.pdf
 https://content.zipgrade.com/static/pdfs/ZipGrade50QuestionV2.pdf
 https://content.zipgrade.com/static/pdfs/ZipGrade100QuestionV2.pdf
+
+zipgrade-20-dokuzlu-a4.pdf: ZipGrade LLC’nin ZipGrade20QuestionV2.pdf formundan dokuz kopya
+A4’e yerleştirildi; kesim çizgileri ile Türkçe başlık ve kimlik satırı eklendi.
+Kaynak: https://content.zipgrade.com/static/pdfs/ZipGrade20QuestionV2.pdf
+Uyarlama da CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/

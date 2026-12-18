@@ -189,7 +189,7 @@ export function BranchAnalysisView({ scope }: { scope?: ScopedBranchArchive } = 
         </div>
         {opticalOpened && <div hidden={entry!=='optical'}>
           <Suspense fallback={<p className="text-sm text-slate-600">Optik okuyucu açılıyor…</p>}>
-            <ZipGradeOpticalPanel grade={lowerGrade} busy={busy} archive={exams} onSave={saveOptical}/>
+            <ZipGradeOpticalPanel active={entry==='optical'} grade={lowerGrade} busy={busy} archive={exams} onSave={saveOptical}/>
           </Suspense>
         </div>}
       </section>

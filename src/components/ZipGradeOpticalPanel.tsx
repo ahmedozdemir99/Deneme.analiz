@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { FileUp, ScanLine } from 'lucide-react';
 import type { BranchExam } from '../utils/branchHistory';
 import { examPresentation } from '../utils/examPresentation';
@@ -10,6 +10,7 @@ const field='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-3
 const button='branch-action inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold';
 const letters='ABCDE';
 const formDownloads = [
+  { file:'zipgrade-20-dokuzlu-a4.pdf', label:'20 soru · A4’te 9 öğrenci' },
   { file:'zipgrade-20-v2.pdf', label:'20 soru · tek form' },
   { file:'zipgrade-20-cift-v2.pdf', label:'20 soru · sayfada 2 form' },
   { file:'zipgrade-50-v2.pdf', label:'50 soru · okul numaralı' },
@@ -24,8 +25,8 @@ interface ReviewSheet {
   id:number; source:string; answers:string; version:string; number:string; name:string; classroom:string; preview?:string; reviewed:boolean; unclearId:boolean;
 }
 
-export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
-  grade?:LowerGrade;busy:boolean;archive:BranchExam[];
+export function ZipGradeOpticalPanel({grade,busy,archive,onSave,active}:{
+  grade?:LowerGrade;busy:boolean;archive:BranchExam[];active:boolean;
   onSave:(exam:Omit<BranchExam,'id'>)=>Promise<string>;
 }){
   const uid=useId();
@@ -44,11 +45,85 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
   const [status,setStatus]=useState('');
   const [scanBusy,setScanBusy]=useState(false);
   const [saving,setSaving]=useState(false);
+  const [stream,setStream]=useState<MediaStream|null>(null);
+  const [opening,setOpening]=useState(false);
+  const [cameraReady,setCameraReady]=useState(false);
+  const [capturing,setCapturing]=useState(false);
+  const streamRef=useRef<MediaStream|null>(null);
+  const requestId=useRef(0);
+  const video=useRef<HTMLVideoElement>(null);
+  const shotNo=useRef(0);
   const serial=useRef(0);
   const camera=useRef<HTMLInputElement>(null);
   const fileInput=useRef<HTMLInputElement>(null);
-  const locked=busy||scanBusy||saving;
+  const locked=busy||scanBusy||saving||capturing;
   const activeGrade=grade??8;
+
+  function closeCamera() {
+    requestId.current++;
+    streamRef.current?.getTracks().forEach(track=>track.stop());
+    streamRef.current=null;
+    setStream(null);setOpening(false);setCameraReady(false);
+  }
+
+  useEffect(()=>{
+    if(!active)closeCamera();
+    return ()=>{
+      requestId.current++;
+      streamRef.current?.getTracks().forEach(track=>track.stop());
+      streamRef.current=null;
+    };
+  },[active]);
+
+  useEffect(()=>{
+    if(!stream||!video.current)return;
+    const player=video.current;
+    player.srcObject=stream;
+    void player.play().catch(()=>{
+      if(streamRef.current!==stream)return;
+      closeCamera();
+      setMessage('Kamera açılamadı. Telefon Kamerası veya Fotoğraf / PDF Seç seçeneğini kullan.');
+    });
+    return ()=>{player.srcObject=null;};
+  },[stream]);
+
+  async function openCamera(){
+    if(locked||opening||streamRef.current)return;
+    if(!navigator.mediaDevices?.getUserMedia){camera.current?.click();return;}
+    const id=++requestId.current;
+    setOpening(true);setMessage('');
+    try{
+      const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1600},height:{ideal:1200}},audio:false});
+      if(id!==requestId.current){next.getTracks().forEach(track=>track.stop());return;}
+      streamRef.current=next;
+      setStream(next);
+    }catch{
+      if(id===requestId.current)setMessage('Seri kamera açılamadı. Telefon Kamerası veya Fotoğraf / PDF Seç seçeneğini kullan.');
+    }finally{
+      if(id===requestId.current)setOpening(false);
+    }
+  }
+
+  async function capture(){
+    const player=video.current;
+    if(!player||!cameraReady||!player.videoWidth||locked)return;
+    setCapturing(true);setMessage('');
+    const id=requestId.current;
+    try{
+      const frame=document.createElement('canvas');
+      const scale=Math.min(1,1700/Math.max(player.videoWidth,player.videoHeight));
+      frame.width=Math.round(player.videoWidth*scale);frame.height=Math.round(player.videoHeight*scale);
+      const context=frame.getContext('2d');
+      if(!context)throw new Error('Kamera görüntüsü alınamadı.');
+      context.drawImage(player,0,0,frame.width,frame.height);
+      const blob=await new Promise<Blob|null>(resolve=>frame.toBlob(resolve,'image/jpeg',.94));
+      frame.width=frame.height=1;
+      if(!blob)throw new Error('Kamera görüntüsü alınamadı.');
+      if(id===requestId.current)await read([new File([blob],'Seri çekim '+(++shotNo.current)+'.jpg',{type:'image/jpeg'})]);
+    }catch(e){
+      if(id===requestId.current)setMessage(e instanceof Error?e.message:'Form çekilemedi.');
+    }finally{setCapturing(false);}
+  }
 
   function identify(number:string) {
     const options=new Map<string,{name:string;classroom:string}>();
@@ -80,7 +155,7 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
           });
         }catch(e){setErrors(old=>[...old,file.name+': '+(e instanceof Error?e.message:'Okunamadı.')]);}
       }
-      setStatus('Okuma tamamlandı. Kaydetmeden önce her formu doğrulayın.');
+      setStatus('Sonraki formu okutabilir veya kuyruktakileri kontrol edebilirsin.');
     }catch(e){setMessage(e instanceof Error?e.message:'Optik okuyucu açılamadı.');}
     finally{setScanBusy(false);}
   }
@@ -105,7 +180,7 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
         {formDownloads.map(({file,label})=><a key={file} href={'/optik-formlar/'+file} download={file}
           className={button+' border-blue-200 bg-blue-50 text-center text-blue-900'}>{label} · PDF indir</a>)}
       </div>
-      <p className="mt-2 text-xs text-slate-700">Beyaz kâğıda yazdır. Siyah hizalama kareleri kesilmesin. Öğrenci adını ve şubesini yazsın; 50 ve 100 soruluk formlarda okul numarasını da kodlasın.</p>
+      <p className="mt-2 text-xs text-slate-700">Beyaz kâğıda yazdır. A4’ü kesik çizgilerden ayır. Siyah hizalama kareleri kesilmesin. Kesilen formları birer birer okut. Öğrenci adını ve şubesini yazsın; 50 ve 100 soruluk formlarda okul numarasını da kodlasın.</p>
       <p className="mt-1 text-xs text-slate-600">Kaynak: <a href="https://www.zipgrade.com/forms/" target="_blank" rel="noreferrer" className="underline">ZipGrade LLC · özgün V2 formları</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer" className="underline">CC BY-SA</a>.</p>
     </section>
     <form className="space-y-4" onSubmit={async(e)=>{
@@ -127,6 +202,7 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
           unique.add(id);
           return scoreZipGrade({name:sheet.name,number,classroom},sheet.answers.slice(0,count),key,penalty);
         });
+        closeCamera();
         setSaving(true);
         const saved=await onSave({name:examName.trim(),date,subject,results});
         setStatus(saved);setSheets([]);setErrors([]);
@@ -136,7 +212,7 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm font-semibold">Form kapasitesi
           <select className={field} value={size} disabled={locked||sheets.length>0} onChange={e=>{const n=Number(e.target.value) as ZipGradeSize;setSize(n);setCount(n);}}>
-            <option value={20}>20 soru (tek veya çift form)</option><option value={50}>50 soru</option><option value={100}>100 soru</option>
+            <option value={20}>20 soru (tek, çift veya kesilmiş form)</option><option value={50}>50 soru</option><option value={100}>100 soru</option>
           </select>
         </label>
         <label className="text-sm font-semibold">Puanlanacak soru sayısı
@@ -168,12 +244,21 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
         </label>)}
         <p className="text-xs text-slate-600">Anahtar 1. sorudan başlar. Çok kitapçık varsa yalnız kullanılan sürümlerin anahtarlarını gir.</p>
       </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <input type="file" accept="image/*" capture="environment" hidden ref={camera} onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void read(files);}}/>
         <input type="file" accept="image/*,application/pdf,.pdf" multiple hidden ref={fileInput} onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void read(files);}}/>
-        <button type="button" disabled={locked} onClick={()=>camera.current?.click()} className={button+' border-blue-700 bg-blue-700 text-white'}><ScanLine aria-hidden="true" className="size-4"/> Fotoğraf Çek</button>
+        <button type="button" disabled={locked||opening||!!stream} onClick={()=>void openCamera()} className={button+' border-blue-700 bg-blue-700 text-white disabled:opacity-60'}><ScanLine aria-hidden="true" className="size-4"/> {opening?'Kamera açılıyor…':'Seri Çekim Aç'}</button>
+        <button type="button" disabled={locked||opening||!!stream} onClick={()=>camera.current?.click()} className={button+' border-blue-200 bg-white text-blue-800'}>Telefon Kamerası</button>
         <button type="button" disabled={locked} onClick={()=>fileInput.current?.click()} className={button+' border-blue-200 bg-white text-blue-800'}><FileUp aria-hidden="true" className="size-4"/> Fotoğraf / PDF Seç</button>
       </div>
+      {stream&&<div className="space-y-2 rounded-lg border border-blue-200 bg-white p-2">
+        <video ref={video} muted playsInline autoPlay onLoadedData={()=>setCameraReady(true)} aria-label="Seri optik kamera görüntüsü" className="max-h-[55dvh] w-full rounded-md bg-slate-950 object-contain"/>
+        <p className="px-1 text-xs text-slate-700">Her seferinde tek kesilmiş formu göster. Altı siyah kare kadraja sığsın.</p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button type="button" disabled={locked||!cameraReady} onClick={()=>void capture()} className={button+' border-blue-700 bg-blue-700 text-white disabled:opacity-50'}>Sıradaki Formu Çek</button>
+          <button type="button" onClick={closeCamera} className={button+' border-slate-200 bg-white text-slate-800'}>Seri Çekimi Bitir</button>
+        </div>
+      </div>}
       {scanBusy&&<p role="status" className="text-sm font-semibold text-blue-800">Formlar okunuyor…</p>}
       {errors.length>0&&<div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
         <p className="font-semibold">{errors.length} okuma uyarısı. Okunamayan sayfalar eklenmedi.</p>
@@ -181,13 +266,13 @@ export function ZipGradeOpticalPanel({grade,busy,archive,onSave}:{
         <button type="button" className={button+' mt-2 border-amber-300 bg-white'} disabled={locked} onClick={()=>setErrors([])}>Uyarıları Kapat</button>
       </div>}
       {sheets.length>0&&<div className="space-y-2">
-        <h3 className="font-bold text-slate-900">Formları kontrol et ({sheets.filter(s=>s.reviewed).length}/{sheets.length})</h3>
+        <h3 className="font-bold text-slate-900">Formları kontrol et ({sheets.length} sırada, {sheets.filter(s=>s.reviewed).length} doğrulandı)</h3>
         <p className="text-sm text-slate-600">Şüpheli veya çift işaret <b>?</b> ile gösterilir. Cevapları A–E olarak düzelt; boş soru için <b>-</b> yaz.</p>
         {sheets.map(sheet=>{
           const unclear=[...sheet.answers.slice(0,count)].flatMap((c,i)=>c==='?'?[i+1]:[]);
           return <details key={sheet.id} className="rounded-lg border border-slate-200 bg-white" open={sheets.length===1?true:undefined}>
             <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-semibold [overflow-wrap:anywhere]">
-              {sheet.reviewed?'✓ ':''}{sheet.name||sheet.source} {unclear.length>0?'· '+unclear.length+' şüpheli':''}
+              {sheets.indexOf(sheet)+1}. {sheet.reviewed?'✓ ':''}{sheet.name||sheet.source} {unclear.length>0?'· '+unclear.length+' şüpheli':''}
             </summary>
             <div className="space-y-3 px-3 pb-3">
               {sheet.preview&&<details><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-blue-800">Kaynak görüntüyü göster</summary>
