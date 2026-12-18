@@ -1,5 +1,5 @@
 import { examPresentation } from '../utils/examPresentation';
-import type { LowerGrade } from '../types/exam';
+import type { LowerGrade, SubjectKey } from '../types/exam';
 import React, { useId, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
@@ -168,6 +168,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [showStudentRows, setShowStudentRows] = useState(false);
   const [collapsedClasses, setCollapsedClasses] = useState<Record<string, boolean>>({});
   const [tableSearch, setTableSearch] = useState('');
+  const [classSubject, setClassSubject] = useState<SubjectKey | ''>('');
+  const selectedClassSubject = SUBJECT_LIST.find((subject) => subject.key === classSubject);
+  const tableSubjects = selectedClassSubject ? [selectedClassSubject] : SUBJECT_LIST;
 
   const activeExam = useMemo(() => {
     if (sortedExams.length === 0) return undefined;
@@ -189,6 +192,34 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const classRows = useMemo(
     () => buildClassComparison(state, activeExam?.id, compareExam?.id),
     [state, activeExam, compareExam]
+  );
+
+  // Use the selected exam's reported subject values only; a missing score is not zero.
+  const classSubjectNets = useMemo(() => {
+    const means = new Map<string, number>();
+    if (!classSubject) return means;
+    for (const row of classRows) {
+      const scores = row.students.map((student) => student.subjectNets[classSubject]).filter(Number.isFinite);
+      if (scores.length) means.set(row.sinif, Math.round(scores.reduce((sum, net) => sum + net, 0) / scores.length * 100) / 100);
+    }
+    return means;
+  }, [classRows, classSubject]);
+
+  const classSubjectScale = Math.max(1, ...Array.from(classSubjectNets.values(), Math.abs));
+  const hasNegativeSubjectNet = Array.from(classSubjectNets.values()).some((net) => net < 0);
+  const subjectPicker = (label: string) => (
+    <label className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
+      <span className="shrink-0">Ders:</span>
+      <select
+        aria-label={label}
+        value={classSubject}
+        onChange={(event) => setClassSubject(event.target.value as SubjectKey | '')}
+        className="min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
+      >
+        <option value="">Tüm dersler</option>
+        {SUBJECT_LIST.map((subject) => <option key={subject.key} value={subject.key}>{subject.label}</option>)}
+      </select>
+    </label>
   );
 
   const filteredClassRows = useMemo(() => {
@@ -574,11 +605,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                Şube Bazlı {classChartMetric === 'avgLgs' ? point : 'Toplam Net'} Ortalamaları
+                Şube Bazlı {selectedClassSubject ? selectedClassSubject.label + ' Net' : classChartMetric === 'avgLgs' ? point : 'Toplam Net'} Ortalamaları
               </h2>
-              <p className="text-xs text-slate-500">Her şube ayrı renk ile gösterilir.</p>
+              <p className="text-xs text-slate-500">{selectedClassSubject ? `${activeExam?.name ?? ''} · —: Veri yok` : 'Her şube ayrı renk ile gösterilir.'}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            {!selectedClassSubject && <div className="flex flex-wrap items-center gap-1.5">
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
                 <button
                   type="button"
@@ -608,10 +639,34 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 options={['bar', 'hbar', 'line', 'area', 'pie']}
                 onChange={setClassChartType}
               />
-            </div>
+            </div>}
           </div>
+          <div className="mb-4">{subjectPicker('Şube grafiği için ders')}</div>
 
-          <div className="h-68 w-full">
+          {selectedClassSubject ? (
+            <ul aria-label="Şubelerin seçili ders net ortalamaları" className="space-y-2 text-sm">
+              {classRows.map((row, index) => {
+                const net = classSubjectNets.get(row.sinif);
+                const zero = hasNegativeSubjectNet ? 50 : 0;
+                const width = net === undefined ? 0 : Math.abs(net) / classSubjectScale * (hasNegativeSubjectNet ? 50 : 100);
+                return (
+                  <li key={row.sinif} className="grid grid-cols-[3rem_minmax(0,1fr)_3.5rem] items-center gap-2">
+                    <span className="font-semibold text-slate-700">{row.sinif}</span>
+                    <span aria-hidden="true" className="relative block h-4 rounded bg-slate-100">
+                      {hasNegativeSubjectNet && <span className="absolute inset-y-0 left-1/2 border-l border-slate-400" />}
+                      {net !== undefined && <span className="absolute inset-y-0 rounded" style={{
+                        left: `${net < 0 ? zero - width : zero}%`,
+                        width: `${width}%`,
+                        backgroundColor: VIVID_PALETTE[index % VIVID_PALETTE.length],
+                      }} />}
+                    </span>
+                    <span className="text-right font-bold tabular-nums text-slate-900">{net === undefined ? '—' : formatTrNumber(net, 2)}</span>
+                  </li>
+                );
+              })}
+              {classRows.length === 0 && <li className="text-slate-600">Bu denemede şube verisi yok.</li>}
+            </ul>
+          ) : <div className="h-68 w-full">
             <ResponsiveContainer width="100%" height="100%">
               {classChartType === 'bar' ? (
                 <BarChart data={classRows} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
@@ -726,7 +781,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </PieChart>
               )}
             </ResponsiveContainer>
-          </div>
+          </div>}
         </section>
 
         {/* Chart 2: Subject Comparison (Colorful + Selectable Chart Types) */}
@@ -1117,7 +1172,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             Öğrenci netlerini görmek için şubeye, öğrenci kartını görmek için ismine dokunun.
           </p>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {subjectPicker('Şube tablosu için ders')}
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -1154,14 +1210,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         <div className="hidden overflow-x-auto group-open/class-table:block">
-          <table className="w-full min-w-[880px] border-collapse text-left text-xs">
+          <table className={`w-full border-collapse text-left text-xs ${selectedClassSubject ? '' : 'min-w-[880px]'}`}>
             <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
               <tr>
                 <th className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-4 py-3">
                   Şube / Öğrenci Adı
                 </th>
                 <th className="px-3 py-3 text-right">Kişi / No</th>
-                {SUBJECT_LIST.map((s) => (
+                {tableSubjects.map((s) => (
                   <th key={s.key} className="px-2.5 py-3 text-right">
                     <span className="inline-flex items-center gap-1">
                       <span
@@ -1172,8 +1228,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     </span>
                   </th>
                 ))}
-                <th className="bg-blue-50/60 px-3 py-3 text-right text-blue-900">Toplam Net</th>
-                <th className="px-4 py-3 text-right">{point}</th>
+                {!selectedClassSubject && <><th className="bg-blue-50/60 px-3 py-3 text-right text-blue-900">Toplam Net</th>
+                <th className="px-4 py-3 text-right">{point}</th></>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
@@ -1218,11 +1274,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <td className="px-3 py-2.5 text-right text-slate-600">
                         {row.studentCount} öğr.
                       </td>
-                      {SUBJECT_LIST.map((s) => {
-                        const diff = row.subjectNetDeltas[s.key];
+                      {tableSubjects.map((s) => {
+                        const diff = selectedClassSubject ? undefined : row.subjectNetDeltas[s.key];
                         return (
                           <td key={s.key} className="px-2.5 py-2.5 text-right text-slate-800">
-                            <div>{formatTrNumber(row.subjectNets[s.key], 2)}</div>
+                            <div>{formatTrNumber(selectedClassSubject ? classSubjectNets.get(row.sinif) ?? Number.NaN : row.subjectNets[s.key], 2)}</div>
                             {diff !== undefined && (
                               <div
                                 className={`text-[10px] ${
@@ -1235,7 +1291,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           </td>
                         );
                       })}
-                      <td className="bg-blue-50/40 px-3 py-2.5 text-right font-bold text-blue-800">
+                      {!selectedClassSubject && <><td className="bg-blue-50/40 px-3 py-2.5 text-right font-bold text-blue-800">
                         <div>{formatTrNumber(row.avgToplamNet, 2)}</div>
                         {row.avgNetDelta !== undefined && (
                           <div
@@ -1258,7 +1314,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                             {formatTrDelta(row.avgLgsDelta, 1)} p
                           </div>
                         )}
-                      </td>
+                      </td></>}
                     </tr>
 
                     {/* Per-Student Rows Inside Each Class */}
@@ -1277,9 +1333,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           <td className="px-3 py-2 text-right text-[11px] text-slate-400">
                             #{st.numara}
                           </td>
-                          {SUBJECT_LIST.map((s) => {
+                          {tableSubjects.map((s) => {
                             const net = st.subjectNets[s.key];
-                            const diff = st.subjectNetDeltas[s.key];
+                            const diff = selectedClassSubject ? undefined : st.subjectNetDeltas[s.key];
                             return (
                               <td
                                 key={s.key}
@@ -1300,7 +1356,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                               </td>
                             );
                           })}
-                          <td className="bg-blue-50/20 px-3 py-2 text-right font-semibold text-blue-700">
+                          {!selectedClassSubject && <><td className="bg-blue-50/20 px-3 py-2 text-right font-semibold text-blue-700">
                             <span>{formatTrNumber(st.toplamNet, 2)}</span>
                             {st.toplamNetDelta !== undefined && (
                               <span
@@ -1314,7 +1370,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           </td>
                           <td className="px-4 py-2 text-right font-semibold text-slate-900">
                             {formatTrNumber(st.lgsPuan, 2)}
-                          </td>
+                          </td></>}
                         </tr>
                       ))}
                   </React.Fragment>
