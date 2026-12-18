@@ -222,6 +222,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     </label>
   );
 
+  const examPicker = (label: string) => (
+    <label className="flex min-w-0 max-w-full items-center gap-2 text-xs font-semibold text-slate-700">
+      <span className="shrink-0">Deneme:</span>
+      <select
+        aria-label={label}
+        value={activeExam?.id ?? ''}
+        onChange={(event) => setTargetExamId(event.target.value)}
+        className="min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
+      >
+        {[...sortedExams].reverse().map((exam) => (
+          <option key={exam.id} value={exam.id}>{exam.name} · D{exam.examOrder}</option>
+        ))}
+      </select>
+    </label>
+  );
+
   const filteredClassRows = useMemo(() => {
     const q = tableSearch.trim().toLocaleLowerCase('tr');
     if (!q) return classRows;
@@ -403,21 +419,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
               <GitCompareArrows className="hidden h-4 w-4 text-slate-400 sm:block" />
 
-              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <span>Sonraki:</span>
-                <select
-                  value={targetExamId}
-                  onChange={(e) => setTargetExamId(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
-                >
-                  <option value="LATEST">Son Deneme ({sortedExams[sortedExams.length - 1].name})</option>
-                  {sortedExams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {examPicker('Genel Bakış için deneme')}
             </>
           ) : (
             <button
@@ -607,7 +609,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <h2 className="text-sm font-bold text-slate-900">
                 Şube Bazlı {selectedClassSubject ? selectedClassSubject.label + ' Net' : classChartMetric === 'avgLgs' ? point : 'Toplam Net'} Ortalamaları
               </h2>
-              <p className="text-xs text-slate-500">{selectedClassSubject ? `${activeExam?.name ?? ''} · —: Veri yok` : 'Her şube ayrı renk ile gösterilir.'}</p>
+              <p className="text-xs text-slate-500">{selectedClassSubject ? `${activeExam?.name ?? ''} · —: Veri yok` : `${activeExam?.name ?? ''} · Her şube ayrı renkte.`}</p>
             </div>
             {!selectedClassSubject && <div className="flex flex-wrap items-center gap-1.5">
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
@@ -641,7 +643,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               />
             </div>}
           </div>
-          <div className="mb-4">{subjectPicker('Şube grafiği için ders')}</div>
+          <div className="mb-4 flex min-w-0 flex-wrap items-center gap-2">
+            {examPicker('Şube grafiği için deneme')}
+            {subjectPicker('Şube grafiği için ders')}
+          </div>
 
           {selectedClassSubject ? (
             <ul aria-label="Şubelerin seçili ders net ortalamaları" className="space-y-2 text-sm">
@@ -1173,6 +1178,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </p>
 
           <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {examPicker('Şube tablosu için deneme')}
             {subjectPicker('Şube tablosu için ders')}
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
