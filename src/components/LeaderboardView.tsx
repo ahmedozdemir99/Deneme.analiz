@@ -1,3 +1,4 @@
+import { printRankingTable } from '../utils/printRankingTable';
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import {
   ArrowUpNarrowWide,
   BarChart2,
   BookOpen,
+  Printer,
 } from 'lucide-react';
 import {
   Bar,
@@ -186,6 +188,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [viewMode, setViewMode] = useState<MatrixViewMode>('summary');
   const [examColumns, setExamColumns] = useState('recent');
+  const printTable = useRef<HTMLTableElement>(null);
+  const [printBlocked, setPrintBlocked] = useState(false);
   const [showChart, setShowChart] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
@@ -474,6 +478,26 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const topStudent = filteredRows[0];
   const activeSubjectMeta = selectedSubject !== 'ALL' ? SUBJECT_MAP[selectedSubject] : null;
 
+  const handlePrint = () => {
+    if (!printTable.current) return;
+    const summary = viewMode === 'summary';
+    const school = state.exams.find(exam => exam.schoolName)?.schoolName;
+    const detail = [
+      school,
+      `${lowerGrade ?? 8}. sınıf`,
+      selectedClass === 'ALL' ? 'Tüm şubeler' : selectedClass,
+      `${filteredRows.length} öğrenci`,
+      `Sıralama: ${activeCriterionLabel} (${sortDirection === 'desc' ? 'çoktan aza' : 'azdan çoğa'})`,
+    ].filter(Boolean).join(' · ');
+    setPrintBlocked(!printRankingTable(printTable.current, {
+      title: selectedExam ? `${selectedExam.name} · Deneme Sonuçları` : 'Deneme Sonuçları · Toplu Liste',
+      detail,
+      summary,
+      fixedColumns: SUBJECT_LIST.length + 4 + (summary && activeSubjectMeta ? 1 : 0),
+      examCount: !summary && selectedExam ? 0 : visibleExams.length,
+    }));
+  };
+
   return (
     <section aria-label={embedded ? 'Toplu liste sıralaması' : undefined}
       className={embedded ? 'flex min-w-0 flex-col gap-4' : 'space-y-4'}>
@@ -512,8 +536,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Excel İndir (.xlsx)
           </button>
+          <button type="button" disabled={!filteredRows.length} onClick={handlePrint}
+            className="deneme-button col-span-2 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-blue-800 bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+            <Printer className="size-3.5" aria-hidden="true" /> Yazdır / PDF
+          </button>
         </div>
       </div>
+      {printBlocked && <p role="alert" className="text-sm text-red-700">Yazdırma penceresi engellendi. Bu site için açılır pencerelere izin verip yeniden dene.</p>}
 
       {/* 3 Compact Top KPI Cards — adapt dynamically to active subject or general metric */}
       <div className={`grid grid-cols-1 gap-3 sm:grid-cols-3 ${embedded ? "order-2" : ""}`}>
@@ -884,7 +913,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       ) : viewMode === 'summary' ? (
         /* SUMMARY + EXPANDABLE PER-EXAM SUBJECT BREAKDOWN TABLE */
         <RankingTableViewport key={tableViewKey} embedded={embedded}>
-          <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+          <table ref={printTable} className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
               <tr>
                 <th className="sm:sticky left-0 z-20 w-14 border-r border-slate-200 bg-slate-50 px-3 py-3 text-center">
@@ -1352,7 +1381,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       ) : (
         /* FULL MULTI-EXAM SUBJECT MATRIX TABLE (ORTALAMA | 1. Deneme | 2. Deneme | 3. Deneme ...) */
         <RankingTableViewport key={tableViewKey} embedded={embedded}>
-          <table className="w-full border-collapse text-left text-xs">
+          <table ref={printTable} className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold text-slate-700">
                 <th
