@@ -122,3 +122,31 @@
     flex-shrink: 0;
   }
 }
+
+/* The scrollable ranking tables use the same grid and metric colors as the PDF. */
+.ranking-screen-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ranking-screen-grid > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+  border-right: 1px solid #a0adbb;
+  border-bottom: 1px solid #a0adbb;
+}
+.ranking-screen-grid > thead > tr > th:where(:not([style])) { background-color: #eef1f4; }
+.ranking-screen-grid > thead > tr:last-child > th { border-bottom: 2px solid #63758b; }
+.ranking-screen-grid > tbody > tr:nth-child(even) { background-color: #f5f8fb; }
+.ranking-screen-grid > tbody > tr:hover { background-color: #edf4fb; }
+.ranking-screen-grid > tbody > tr > td { border-bottom-color: #8796a8; }
+.ranking-screen-grid > thead > tr > .screen-metric-lgs { background-color: #d7e7f8; text-align: center; }
+.ranking-screen-grid > thead > tr > .screen-metric-net { background-color: #e4efe9; text-align: center; }
+.ranking-screen-grid > tbody > tr > :is(.screen-metric-lgs, .screen-metric-net) { background-color: inherit; }
+.ranking-screen-grid > tbody > tr:nth-child(even) > .screen-metric-lgs { background-color: #f0f5fb; }
+.ranking-screen-grid > tbody > tr:nth-child(even) > .screen-metric-net { background-color: #f2f7f4; }
+.ranking-screen-grid > :is(thead, tbody, tfoot) > tr > .screen-metric-boundary { border-left: 2px solid #50637b; }
+.ranking-screen-grid > :is(thead, tbody, tfoot) > tr > .screen-metric-split { border-left: 2px solid #40536b; }
+.ranking-screen-summary > :is(thead, tbody, tfoot) > tr > .screen-metric-net,
+.ranking-screen-grid:not(.ranking-screen-summary) > :is(thead, tbody, tfoot) > tr > .screen-metric-lgs {
+  border-right: 2px solid #50637b;
+}
+.ranking-screen-grid > tfoot > tr > td { border-top: 1px solid #748ba4; background-color: #e7eff9; }

@@ -5,6 +5,7 @@ import type { BranchExam } from '../utils/branchHistory';
 import { readBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  browserPopupRedirectResolver,
   getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
@@ -420,7 +421,7 @@ export function useCloudBackup(
   useEffect(() => {
     if (isInIframe) return;
     let active = true;
-    getRedirectResult(auth)
+    getRedirectResult(auth, browserPopupRedirectResolver)
       .then((result) => {
         if (!active || !result?.user) return;
         onNotify?.({
@@ -494,7 +495,7 @@ export function useCloudBackup(
     setErrorMessage(null);
     setErrorCode(null);
     try {
-      await signInWithRedirect(auth, googleProvider);
+      await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
     } catch (error) {
       const friendly = parseFriendlyError(error);
       setErrorMessage(friendly.message);
@@ -509,7 +510,7 @@ export function useCloudBackup(
     setErrorMessage(null);
     setErrorCode(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
       onNotify?.({
         type: 'info',
         text: 'Google hesabınız bağlandı. Buluta yalnızca Yedekle düğmesine bastığınızda veri gönderilir.',
@@ -526,7 +527,7 @@ export function useCloudBackup(
 
       if (shouldFallbackToRedirect) {
         try {
-          await signInWithRedirect(auth, googleProvider);
+          await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
           return;
         } catch (redirectError) {
           const friendly = parseFriendlyError(redirectError);

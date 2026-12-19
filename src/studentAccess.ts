@@ -54,12 +54,17 @@ export async function readDenemeAccess(user: User): Promise<DenemeAccess> {
   if (!user.emailVerified || !user.providerData.some(provider => provider.providerId === 'google.com')) {
     throw new Error('Doğrulanmış Google hesabıyla giriş yapılmalı.');
   }
-  const config = await getDocFromServer(doc(sharedDb, 'denemeAccessConfig', 'studentPortal'));
+  const owner = user.email === administratorEmail;
+  // The reads are independent, but both must come from Firestore before granting access.
+  const [config, profile] = await Promise.all([
+    getDocFromServer(doc(sharedDb, 'denemeAccessConfig', 'studentPortal')),
+    owner ? null : getDocFromServer(accountDocument(user.uid)),
+  ]);
   if (config.data()?.enabled !== true) {
     throw new Error('Öğrenci portalı bulutta etkin değil.');
   }
 
-  if (user.email === administratorEmail) return { role: 'admin' };
+  if (owner) return { role: 'admin' };
   const optionalDocumentExists = async (path: 'admins' | 'denemeLegacyTeachers') => {
     try {
       return (await getDocFromServer(doc(sharedDb, path, user.uid))).exists();
@@ -69,10 +74,7 @@ export async function readDenemeAccess(user: User): Promise<DenemeAccess> {
     }
   };
   return resolveVerifiedDenemeRole({
-    readTeacherApproval: async () => {
-      const profile = await getDocFromServer(accountDocument(user.uid));
-      return profile.exists() && profile.data().role === 'teacher';
-    },
+    readTeacherApproval: async () => profile?.exists() === true && profile.data().role === 'teacher',
     readAdmin: () => optionalDocumentExists('admins'),
     readLegacyTeacher: () => optionalDocumentExists('denemeLegacyTeachers'),
     registerOrResolveStudentProfile: () => registerAccount(user),

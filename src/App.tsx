@@ -153,7 +153,11 @@ export default function App() {
     return Math.max(...archive.exams.map((e) => e.examOrder)) + 1;
   }, [archive.exams]);
 
-  const analysis = useMemo(() => buildAnalysisState(archive), [archive]);
+  const canViewArchive = role === 'teacher' || role === 'admin';
+  const analysis = useMemo(
+    () => canViewArchive ? buildAnalysisState(archive) : EMPTY_ARCHIVE_STATE,
+    [archive, canViewArchive],
+  );
 
   const selectedStudent = useMemo(() => {
     if (!selectedStudentId) return null;

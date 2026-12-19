@@ -45,9 +45,6 @@ import { previousRankingExam } from '../utils/rankingScope';
 import { exportLeaderboardToExcel } from '../utils/excelHandler';
 import { VIVID_PALETTE } from './ChartTypeSelector';
 
-// An inset divider stays visible over cell backgrounds when the table scrolls horizontally.
-const screenMetricSplit = '[box-shadow:inset_2px_0_0_#8395ac]';
-
 function RankingScoreBar({ x, y, width, height, value, fill, background, payload }: BarShapeProps) {
   const score = formatTrNumber(Array.isArray(value) ? value[1] : value, 2);
   const labelWidth = score.length * 6.7;
@@ -941,7 +938,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       ) : viewMode === 'summary' ? (
         /* SUMMARY + EXPANDABLE PER-EXAM SUBJECT BREAKDOWN TABLE */
         <RankingTableViewport key={tableViewKey} embedded={embedded}>
-          <table ref={printTable} className="w-full min-w-[920px] border-collapse text-left text-xs">
+          <table ref={printTable} className="ranking-screen-grid ranking-screen-summary w-full min-w-[920px] text-left text-xs">
             <thead className="border-b border-slate-300 bg-slate-50 font-semibold text-slate-600">
               <tr>
                 <th className="sm:sticky left-0 z-20 w-14 border-r border-slate-200 bg-slate-50 px-3 py-3 text-center">
@@ -963,7 +960,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
                 <th
                   onClick={() => handleHeaderSortGeneral('avg_lgs')}
-                  className={`cursor-pointer px-3 py-3 text-right transition-colors hover:bg-blue-100/70 ${
+                  className={`screen-metric-lgs screen-metric-boundary cursor-pointer px-3 py-3 text-right transition-colors hover:bg-blue-100/70 ${
                     selectedSubject === 'ALL' && metric === 'avg_lgs'
                       ? 'bg-blue-100 text-blue-900'
                       : 'bg-blue-50/60 text-blue-900'
@@ -974,7 +971,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 </th>
                 <th
                   onClick={() => handleHeaderSortGeneral('avg_net')}
-                  className={`${screenMetricSplit} cursor-pointer border-r border-slate-400 px-3 py-3 text-right transition-colors hover:bg-teal-100 ${
+                  className={`screen-metric-net screen-metric-split cursor-pointer border-r border-slate-400 px-3 py-3 text-right transition-colors hover:bg-teal-100 ${
                     selectedSubject === 'ALL' && metric === 'avg_net'
                       ? 'bg-teal-100 text-teal-950'
                       : 'bg-teal-50 text-teal-950'
@@ -1110,7 +1107,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       )}
 
                       {/* Average LGS */}
-                      <td className="bg-blue-50/30 px-3 py-2.5 text-right font-mono font-extrabold text-slate-900 tabular-nums">
+                      <td className="screen-metric-lgs screen-metric-boundary bg-blue-50/30 px-3 py-2.5 text-right font-mono font-extrabold text-slate-900 tabular-nums">
                         <div>{formatTrNumber(row.avgLgs, 2)}</div>
                         {row.lgsDeltaPrev !== undefined && (
                           <div
@@ -1133,7 +1130,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       </td>
 
                       {/* Average Toplam Net */}
-                      <td className={`${screenMetricSplit} border-r border-slate-400 bg-teal-50/60 px-3 py-2.5 text-right font-mono font-extrabold text-blue-700 tabular-nums`}>
+                      <td className={`screen-metric-net screen-metric-split border-r border-slate-400 bg-teal-50/60 px-3 py-2.5 text-right font-mono font-extrabold text-blue-700 tabular-nums`}>
                         <div>{formatTrNumber(row.avgToplamNet, 2)}</div>
                         {row.netDeltaPrev !== undefined && (
                           <div
@@ -1358,10 +1355,10 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       {formatTrNumber(footerAverages.avgSubjectNets[activeSubjectMeta.key], 2)}
                     </td>
                   )}
-                  <td className="bg-blue-100/70 px-3 py-3 text-right font-mono text-slate-900 tabular-nums">
+                  <td className="screen-metric-lgs screen-metric-boundary bg-blue-100/70 px-3 py-3 text-right font-mono text-slate-900 tabular-nums">
                     {formatTrNumber(footerAverages.avgLgs, 2)}
                   </td>
-                  <td className={`${screenMetricSplit} border-r border-slate-400 bg-teal-100/65 px-3 py-3 text-right font-mono text-blue-800 tabular-nums`}>
+                  <td className={`screen-metric-net screen-metric-split border-r border-slate-400 bg-teal-100/65 px-3 py-3 text-right font-mono text-blue-800 tabular-nums`}>
                     {formatTrNumber(footerAverages.avgToplamNet, 2)}
                   </td>
                   {SUBJECT_LIST.map((s) => (
@@ -1409,7 +1406,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       ) : (
         /* FULL MULTI-EXAM SUBJECT MATRIX TABLE (ORTALAMA | 1. Deneme | 2. Deneme | 3. Deneme ...) */
         <RankingTableViewport key={tableViewKey} embedded={embedded}>
-          <table ref={printTable} className="w-full border-collapse text-left text-xs">
+          <table ref={printTable} className="ranking-screen-grid w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold text-slate-700">
                 <th
@@ -1459,13 +1456,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 ))}
                 <th
                   onClick={() => handleHeaderSortGeneral('avg_net')}
-                  className="cursor-pointer bg-teal-50 px-2 py-2 text-right font-bold text-teal-950 hover:bg-teal-100"
+                  className="screen-metric-net screen-metric-boundary cursor-pointer bg-teal-50 px-2 py-2 text-right font-bold text-teal-950 hover:bg-teal-100"
                 >
                   Net
                 </th>
                 <th
                   onClick={() => handleHeaderSortGeneral('avg_lgs')}
-                  className={`${screenMetricSplit} cursor-pointer border-r border-slate-400 bg-blue-50/80 px-2.5 py-2 text-right font-bold text-slate-900 hover:bg-blue-100`}
+                  className={`screen-metric-lgs screen-metric-split cursor-pointer border-r border-slate-400 bg-blue-50/80 px-2.5 py-2 text-right font-bold text-slate-900 hover:bg-blue-100`}
                 >
                   {pointShort}
                 </th>
@@ -1539,10 +1536,10 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                         {formatTrNumber(row.avgSubjectNets[s.key], 2)}
                       </td>
                     ))}
-                    <td className="bg-teal-50/60 px-2 py-2 text-right font-mono text-[11px] font-bold text-blue-700 tabular-nums">
+                    <td className="screen-metric-net screen-metric-boundary bg-teal-50/60 px-2 py-2 text-right font-mono text-[11px] font-bold text-blue-700 tabular-nums">
                       {formatTrNumber(row.avgToplamNet, 2)}
                     </td>
-                    <td className={`${screenMetricSplit} border-r border-slate-400 bg-blue-50/40 px-2.5 py-2 text-right font-mono text-[11px] font-extrabold text-slate-900 tabular-nums`}>
+                    <td className={`screen-metric-lgs screen-metric-split border-r border-slate-400 bg-blue-50/40 px-2.5 py-2 text-right font-mono text-[11px] font-extrabold text-slate-900 tabular-nums`}>
                       {formatTrNumber(row.avgLgs, 2)}
                     </td>
 
@@ -1598,10 +1595,10 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       {formatTrNumber(footerAverages.avgSubjectNets[s.key], 2)}
                     </td>
                   ))}
-                  <td className="bg-teal-100/65 px-2 py-2.5 text-right font-mono text-[11px] text-blue-900 tabular-nums">
+                  <td className="screen-metric-net screen-metric-boundary bg-teal-100/65 px-2 py-2.5 text-right font-mono text-[11px] text-blue-900 tabular-nums">
                     {formatTrNumber(footerAverages.avgToplamNet, 2)}
                   </td>
-                  <td className={`${screenMetricSplit} border-r border-slate-400 bg-blue-100 px-2.5 py-2.5 text-right font-mono text-[11px] text-slate-900 tabular-nums`}>
+                  <td className={`screen-metric-lgs screen-metric-split border-r border-slate-400 bg-blue-100 px-2.5 py-2.5 text-right font-mono text-[11px] text-slate-900 tabular-nums`}>
                     {formatTrNumber(footerAverages.avgLgs, 2)}
                   </td>
 
