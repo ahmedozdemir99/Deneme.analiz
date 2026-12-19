@@ -1,5 +1,5 @@
 import { GeneralOutcomeFollowup, type SaveGeneralOutcomes } from './GeneralOutcomeFollowup';
-import { formatOutcomeParticipantSuccess, summarizeSchoolOutcomes } from '../utils/outcomeFollowup';
+import { summarizeSchoolOutcomes } from '../utils/outcomeFollowup';
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -9,6 +9,8 @@ import {
   formatTrNumber,
   getAttendedExams,
 } from '../utils/analytics';
+
+const successBadgePercent = new Intl.NumberFormat('tr-TR', { style: 'percent', maximumFractionDigits: 1 });
 
 interface SchoolWeaknessViewProps {
   lowerGrade?: LowerGrade;
@@ -173,7 +175,10 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                   <tr>
                     <th className="px-4 py-2.5">Ders</th>
                     <th className="px-4 py-2.5">Kazanım</th>
-                    <th className="px-4 py-2.5 text-right">Doğru Yapan / Katılan</th>
+                    <th scope="col" className="w-24 px-2 py-2.5 text-center sm:w-28 sm:px-3">
+                      <span className="block">Başarı</span>
+                      <span className="block text-[10px] font-medium text-slate-600">Doğru / Katılan</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -182,9 +187,14 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                       <td className="whitespace-nowrap px-4 py-2.5 font-semibold text-slate-700">
                         {SUBJECT_MAP[k.subject].shortLabel}
                       </td>
-                      <td className="px-4 py-2.5 text-slate-800">{k.text}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-bold text-slate-800 tabular-nums">
-                        {formatOutcomeParticipantSuccess(k.correctStudentCount, participantCount)}
+                      <td className="px-3 py-2.5 text-slate-800 [overflow-wrap:anywhere] sm:px-4">{k.text}</td>
+                      <td className="px-2 py-2.5 text-center sm:px-3">
+                        <div className="flex flex-col items-center gap-1 whitespace-nowrap tabular-nums">
+                          <span className="inline-flex min-w-14 justify-center rounded-full bg-blue-50 px-2 py-1 font-bold leading-none text-blue-900 ring-1 ring-inset ring-blue-200">
+                            {successBadgePercent.format(k.correctStudentCount / participantCount)}
+                          </span>
+                          <span className="text-[11px] font-medium leading-none text-slate-600">{k.correctStudentCount}/{participantCount}</span>
+                        </div>
                       </td>
                     </tr>
                   ))}
