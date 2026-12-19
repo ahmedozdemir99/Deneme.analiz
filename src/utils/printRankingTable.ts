@@ -3,6 +3,7 @@ interface RankingPrintOptions {
   detail: string;
   summary: boolean;
   fixedColumns: number;
+  subjectCount: number;
   examCount: number;
 }
 
@@ -21,7 +22,10 @@ const PAGE_STYLE = `
   tfoot { display: table-row-group; }
   tr { break-inside: avoid; page-break-inside: avoid; }
   th, td { position: static; border: .5pt solid #aab6c6; padding: .85mm .85mm; vertical-align: middle; text-align: right; overflow-wrap: anywhere; }
-  th { background: #e7eff9; color: #172435; font-weight: 700; }
+  th { background: #eef1f4; color: #172435; font-weight: 700; }
+  th.report-metric { background: #dcebf9; color: #152e49; }
+  .report-divider { border-left: 1.3pt solid #50637b; }
+  .report-rank { white-space: nowrap; overflow-wrap: normal; }
   td:nth-child(2), thead tr:first-child th:nth-child(2) { text-align: left; }
   tr > :first-child { text-align: center; }
   tbody tr:nth-child(even) { background: #f5f8fb; }
@@ -91,7 +95,7 @@ export function printRankingTable(source: HTMLTableElement, opts: RankingPrintOp
     if (!opts.summary) table.className = 'matrix';
     const colgroup = doc.createElement('colgroup');
     const nameWidth = opts.summary ? 21 : 15;
-    const rankWidth = 3.5;
+    const rankWidth = 4;
     const dataWidth = 100 - rankWidth - nameWidth;
     const scoreColumns = opts.summary ? 0 : 1 + count;
     const weights = opts.fixedColumns - 2 + count * examWidth * (opts.summary ? 1.45 : 1) + scoreColumns * .3;
@@ -116,11 +120,25 @@ export function printRankingTable(source: HTMLTableElement, opts: RankingPrintOp
         const cells = Array.from(row.cells);
         const tr = doc.createElement('tr');
         const visible = [...cells.slice(0, fixed), ...cells.slice(fixed + start * width, fixed + (start + count) * width)];
-        for (const cell of visible) {
+        for (const [column, cell] of visible.entries()) {
           const clone = doc.importNode(cell, true);
           clone.querySelectorAll('svg, button').forEach(node => node.remove());
           clone.querySelectorAll('[style]').forEach(node => node.removeAttribute('style'));
           clone.removeAttribute('style');
+          if (rowIndex === 0 && part === source.tHead && column === 0) clone.classList.add('report-rank');
+          const subjectStart = opts.fixedColumns - opts.subjectCount;
+          if (opts.summary) {
+            if (part === source.tHead && column >= subjectStart - 2 && column < subjectStart) {
+              clone.classList.add('report-metric');
+            }
+            if (column === subjectStart) clone.classList.add('report-divider');
+          } else if (!groupedHeader) {
+            const firstMetric = opts.subjectCount + (detailHeader ? 0 : 2);
+            if (detailHeader && column >= firstMetric && column < firstMetric + 2) {
+              clone.classList.add('report-metric');
+            }
+            if (column === firstMetric) clone.classList.add('report-divider');
+          }
           tr.append(clone);
         }
         group.append(tr);

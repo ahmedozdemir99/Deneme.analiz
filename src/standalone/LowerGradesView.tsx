@@ -1,5 +1,6 @@
 import { applyGeneralOutcomeRows } from '../utils/outcomeFollowup';
 import { lazy, useMemo, useState } from 'react';
+import { useViewPreference } from '../hooks/useViewPreference';
 import { AlertCircle, BarChart3, FolderArchive, GraduationCap, Trophy, Users } from 'lucide-react';
 import { StudentCardsView } from '../components/StudentCardsView';
 import type { UseCloudBackupResult } from '../hooks/useCloudBackup';
@@ -28,7 +29,7 @@ const tabs = [
 ] as const;
 const noBranches: BranchExam[] = [];
 
-type Mode = (typeof tabs)[number]['id'];
+const tabIds = tabs.map(tab => tab.id);
 type Props = {
   grade: LowerGrade;
   archive: LowerGradeArchive;
@@ -40,7 +41,7 @@ type Props = {
 };
 
 export function LowerGradesView({ grade, archive, cloud, onChange, uploadOpen, onOpenUpload, onCloseUpload }: Props) {
-  const [mode, setMode] = useState<Mode>('cards');
+  const [mode, setMode] = useViewPreference(`grade-${grade}-menu`, tabIds, 'cards');
   const [examId, setExamId] = useState('');
   const [studentId, setStudentId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();

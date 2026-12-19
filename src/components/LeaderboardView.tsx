@@ -1,3 +1,4 @@
+import { useViewPreference } from '../hooks/useViewPreference';
 import { printRankingTable } from '../utils/printRankingTable';
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
@@ -46,7 +47,8 @@ import { VIVID_PALETTE } from './ChartTypeSelector';
 
 function RankingScoreBar({ x, y, width, height, value, fill, background, payload }: BarShapeProps) {
   const score = formatTrNumber(Array.isArray(value) ? value[1] : value, 2);
-  const labelWidth = score.length * 6.5;
+  const labelWidth = score.length * 6.7;
+  const [whole, fraction] = score.split(',');
   const columnWidth = 48;
   const left = background?.x ?? 0;
   const right = left + (background?.width ?? columnWidth);
@@ -63,12 +65,14 @@ function RankingScoreBar({ x, y, width, height, value, fill, background, payload
         <Rectangle x={x} y={y} width={width} height={height} fill={fill}
           radius={width < 0 ? [6, 0, 0, 6] : [0, 6, 6, 0]} />
       )}
-      <text className="ranking-bar-value" x={labelX} y={y + height / 2} textAnchor="end"
+      <text className="ranking-bar-value" x={labelX} y={y + height / 2} fontFamily="monospace"
         dominantBaseline="central" fontSize={11} fontWeight={700} pointerEvents="none"
-        style={{ fontVariantNumeric: 'tabular-nums' }}
         fill={inside ? '#ffffff' : '#0f172a'} stroke={inside ? '#0f172a' : '#ffffff'}
         strokeWidth={inside ? 1.75 : 2.5} strokeLinejoin="round" paintOrder="stroke">
-        {score}
+        {fraction === undefined ? <tspan textAnchor="end">{score}</tspan> : <>
+          <tspan x={labelX - 20} textAnchor="end">{whole}</tspan>
+          <tspan className="ranking-score-decimals" x={labelX - 20} textAnchor="start">{',' + fraction}</tspan>
+        </>}
       </text>
     </g>
   );
@@ -221,7 +225,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const [examColumns, setExamColumns] = useState('recent');
   const printTable = useRef<HTMLTableElement>(null);
   const [printBlocked, setPrintBlocked] = useState(false);
-  const [showChart, setShowChart] = useState(false);
+  const [chartView, setChartView] = useViewPreference(`ranking-chart-${lowerGrade ?? 8}-${embedded ? 'embedded' : 'main'}`, ['hidden', 'shown'], 'hidden');
+  const showChart = chartView === 'shown';
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // Chronologically ordered exams (1. Deneme, 2. Deneme, 3. Deneme, ...) — updates automatically
@@ -524,6 +529,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       title: selectedExam ? `${selectedExam.name} · Deneme Sonuçları` : 'Deneme Sonuçları · Toplu Liste',
       detail,
       summary,
+      subjectCount: SUBJECT_LIST.length,
       fixedColumns: SUBJECT_LIST.length + 4 + (summary && activeSubjectMeta ? 1 : 0),
       examCount: !summary && selectedExam ? 0 : visibleExams.length,
     }));
@@ -548,7 +554,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         <div className="grid grid-cols-2 gap-2 lg:flex lg:shrink-0 lg:flex-wrap lg:items-center">
           <button
             type="button"
-            onClick={() => setShowChart((prev) => !prev)}
+            onClick={() => setChartView(showChart ? 'hidden' : 'shown')}
             className={`deneme-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs sm:px-3 font-semibold transition-colors ${
               showChart
                 ? 'border-blue-700 bg-blue-700 text-white'

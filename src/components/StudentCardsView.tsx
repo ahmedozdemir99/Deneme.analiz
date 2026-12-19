@@ -1,3 +1,4 @@
+import { useViewPreference } from '../hooks/useViewPreference';
 import { examPresentation } from '../utils/examPresentation';
 import type { ExamArchiveState, LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -78,7 +79,7 @@ export const StudentCardsView: React.FC<StudentCardsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [sortBy, setSortBy] = useState<SortKey>(lowerGrade ? 'net_desc' : 'lgs_desc');
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
+  const [viewMode, setViewMode] = useViewPreference(`student-cards-${lowerGrade ?? 8}`, ['cards', 'table'], 'cards');
 
   const activeExamMeta = useMemo(
     () => (selectedExamId === 'ALL' ? null : sortedExams.find((e) => e.id === selectedExamId) ?? null),

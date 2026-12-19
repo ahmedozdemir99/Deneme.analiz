@@ -30,6 +30,7 @@ import { StudentCardsView } from './components/StudentCardsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { CloudBackupControl } from './components/CloudBackupControl';
 import { useCloudBackup } from './hooks/useCloudBackup';
+import { useViewPreference } from './hooks/useViewPreference';
 import { CloudRestoreConfirmation } from './components/CloudRestoreConfirmation';
 import { administratorEmail, readDenemeAccess, watchDenemeProfileRole } from './studentAccess';
 
@@ -54,16 +55,20 @@ function ScreenLoading() {
 }
 
 type AccountAccess = Awaited<ReturnType<typeof readDenemeAccess>> | { role: 'error'; message: string };
-type NavTab = 'students' | 'leaderboard' | 'overview' | 'archive' | 'weaknesses' | 'branch' | 'approvals';
+const navTabs = ['students', 'leaderboard', 'overview', 'archive', 'weaknesses', 'branch', 'approvals'] as const;
+type NavTab = typeof navTabs[number];
+const gradeViews = { '5': 5, '6': 6, '7': 7, '8': 8 } as const;
+const gradeChoices = ['5', '6', '7', '8'] as const;
 
 export default function App() {
   const [archive, setArchive] = useState<ExamArchiveState>(() => {
     const state = loadArchiveState() ?? EMPTY_ARCHIVE_STATE;
     try { return applyLocalGrades(state); } catch { return state; }
   });
-  const [grade, setGrade] = useState<LowerGrade | 8>(8);
+  const [gradeView, setGradeView] = useViewPreference('grade', gradeChoices, '8');
+  const grade = gradeViews[gradeView];
   const [gradeMenuOpen, setGradeMenuOpen] = useState(false);
-  const [requestedTab, setActiveTab] = useState<NavTab>('students');
+  const [requestedTab, setActiveTab] = useViewPreference('main-menu', navTabs, 'students');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [upload, setUpload] = useState({ loaded: false, open: false });
   const setIsUploadOpen = useCallback((open: boolean) => setUpload(previous => ({ loaded: previous.loaded || open, open })), []);
@@ -244,7 +249,7 @@ export default function App() {
   };
 
   const changeGrade = (next: LowerGrade | 8) => {
-    setGrade(next);
+    setGradeView(`${next}`);
     setGradeMenuOpen(false);
     setIsUploadOpen(false);
     setSelectedStudentId(null);
