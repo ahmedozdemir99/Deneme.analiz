@@ -543,60 +543,6 @@ export function buildClassComparison(
   return rows.sort((a, b) => a.sinif.localeCompare(b.sinif, 'tr'));
 }
 
-export interface SchoolKazanimWeakness {
-  subject: SubjectKey;
-  text: string;
-  studentCount: number;
-  avgSuccessPct: number;
-  strugglingStudentCount: number;
-}
-
-export function buildSchoolKazanimWeaknesses(
-  state: ExamArchiveState,
-  classFilter = 'ALL',
-  examId?: string
-): SchoolKazanimWeakness[] {
-  const map = new Map<
-    string,
-    { subject: SubjectKey; text: string; count: number; correctStudents: number; struggling: number }
-  >();
-
-  for (const student of state.students) {
-    if (classFilter !== 'ALL' && student.sinif !== classFilter) continue;
-    const sorted = getSortedExams(student);
-    const target =
-      examId && examId !== 'ALL'
-        ? sorted.find((e) => e.examId === examId)
-        : sorted[sorted.length - 1];
-    if (!target) continue;
-
-    for (const k of target.kazanimlar) {
-      const key = `${k.subject}__${k.text.toLowerCase().trim()}`;
-      const entry = map.get(key) ?? {
-        subject: k.subject,
-        text: k.text,
-        count: 0,
-        correctStudents: 0,
-        struggling: 0,
-      };
-      if (k.dogru > 0) entry.correctStudents += 1;
-      entry.count += 1;
-      if (k.basariYuzdesi < 50) entry.struggling += 1;
-      map.set(key, entry);
-    }
-  }
-
-  return Array.from(map.values())
-    .map((e) => ({
-      subject: e.subject,
-      text: e.text,
-      studentCount: e.count,
-      avgSuccessPct: Math.round((e.correctStudents / Math.max(1, e.count)) * 100),
-      strugglingStudentCount: e.struggling,
-    }))
-    .sort((a, b) => a.avgSuccessPct - b.avgSuccessPct);
-}
-
 export function exportStudentArchiveCsv(student: StudentProfile, grade = lowerGradeOf(student)): string {
   const { subjects: SUBJECT_LIST, point } = examPresentation(grade);
   const sorted = getSortedExams(student);

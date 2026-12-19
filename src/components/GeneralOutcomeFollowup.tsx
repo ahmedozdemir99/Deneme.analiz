@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { type ExamArchiveState, type LowerGrade, type SubjectKey } from '../types/exam';
+import { getAttendedExams } from '../utils/analytics';
 import { examPresentation } from '../utils/examPresentation';
 import { canonicalOutcome, parseGeneralOutcomeRows, parseOutcomeMap, scopedOutcomeCatalog, type GeneralOutcomeRows } from '../utils/outcomeFollowup';
 import { OutcomeFeedback, outcomeField } from './OutcomeFeedback';
@@ -31,7 +32,8 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
   const inScope = useMemo(()=>state.students.filter(s=>classroom==='ALL'||s.sinif===classroom),[state.students,classroom]);
   const history = useMemo(()=>{
     const canonicalBySubject=new Map<SubjectKey,Map<string,string>>();
-    return state.students.flatMap(s=>s.exams.map(r=>({ id:s.id,name:s.name,classroom:s.sinif,date:r.examDate,examName:r.examName,examId:r.examId,
+    const validIds=new Set(state.exams.map(e=>e.id));
+    return state.students.flatMap(s=>getAttendedExams(s,validIds).map(r=>({ id:s.id,name:s.name,classroom:s.sinif,date:r.examDate,examName:r.examName,examId:r.examId,
       outcomes:r.kazanimlar.filter(k=>subject==='ALL'||k.subject===subject).map(k=>{
         if(!canonicalBySubject.has(k.subject)) canonicalBySubject.set(k.subject,new Map());
         const cache=canonicalBySubject.get(k.subject)!;
@@ -43,7 +45,7 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
         return text===k.text?k:{...k,text};
       })
     })));
-  },[state.students,subject,grade,catalogBySubject]);
+  },[state.students,state.exams,subject,grade,catalogBySubject]);
   const rows=useMemo(()=>exam?history.filter(h=>h.examId===exam.id):history,[exam,history]);
   const expected = inScope.flatMap(s=>s.exams.filter(e=>e.examId===examId).map(e=>e.subjects[manualSubject]))
     .filter(s=>s.soru>0 && s.reported!==false);
@@ -102,6 +104,6 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
       </div>}
     </details>}
     <OutcomeFeedback key={classroom} rows={rows} history={history} scope={`${grade}. sınıf`}
-      initialSection={classroom==='ALL'?undefined:classroom} examName={exam?.name??'Tüm genel denemeler'} subjectLabel={s=>subjectMap[s].label}/>
+      showParticipation initialSection={classroom==='ALL'?undefined:classroom} examName={exam?.name??'Tüm genel denemeler'} subjectLabel={s=>subjectMap[s].label}/>
   </div>;
 }

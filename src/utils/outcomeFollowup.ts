@@ -1,4 +1,5 @@
 import type { ExamArchiveState, KazanimResult, SubjectKey } from '../types/exam';
+import { getAttendedExams } from './analytics';
 import type { BranchItems } from './branchAnalysis';
 import { normalizeClassName, normalizeTurkish } from './examLabels';
 import { officialMathOutcomes } from './officialMathOutcomes';
@@ -6,6 +7,35 @@ import { officialMathOutcomes } from './officialMathOutcomes';
 const codePattern = /\b(?:[A-ZÇĞİÖŞÜ]{1,5}\s*\.\s*){1,2}(\d)\s*\.\s*\d+(?:\s*\.\s*\d+){0,3}\b/i;
 const getCode = (s: string) => s.match(codePattern)?.[0].replace(/\s/g, '').toLocaleUpperCase('tr');
 export const outcomeKey = (s: string) => getCode(s) ?? normalizeTurkish(s);
+export const isMeasuredOutcome = (k:KazanimResult) =>
+  [k.soru,k.dogru,k.yanlis,k.bos].every(Number.isInteger) &&
+  k.soru>0 && k.dogru>=0 && k.yanlis>=0 && k.bos>=0 && k.dogru+k.yanlis+k.bos===k.soru;
+
+export function summarizeMeasuredOutcomes(rows:Iterable<{id:string;outcomes:KazanimResult[]}>) {
+  const items = new Map<string,{key:string;subject:SubjectKey;text:string;total:number;correct:number;wrong:number;blank:number;students:Set<string>}>();
+  for (const row of rows) for (const k of row.outcomes) {
+    if (!isMeasuredOutcome(k) || !k.text.trim()) continue;
+    const key = k.subject+':'+outcomeKey(k.text);
+    const t = items.get(key) ?? {key,subject:k.subject,text:k.text,total:0,correct:0,wrong:0,blank:0,students:new Set<string>()};
+    t.total+=k.soru; t.correct+=k.dogru; t.wrong+=k.yanlis; t.blank+=k.bos; t.students.add(row.id);
+    items.set(key,t);
+  }
+  return [...items.values()].map(({students,...t})=>({...t,studentCount:students.size,pct:100*t.correct/t.total}))
+    .sort((a,b)=>a.pct-b.pct||b.total-a.total);
+}
+
+export function summarizeSchoolOutcomes(state:ExamArchiveState, classroom:string, examId:string, subject:SubjectKey|'ALL') {
+  const validIds = new Set(state.exams.map(e=>e.id));
+  const rows = state.students.flatMap(student=>{
+    if (classroom!=='ALL' && student.sinif!==classroom) return [];
+    const attended = getAttendedExams(student, validIds);
+    const record = examId==='ALL' ? attended.at(-1) : attended.find(e=>e.examId===examId);
+    if (!record) return [];
+    return [{id:student.id,outcomes:record.kazanimlar.filter(k=>subject==='ALL'||k.subject===subject)}];
+  });
+  return {participantCount:new Set(rows.map(r=>r.id)).size, outcomes:summarizeMeasuredOutcomes(rows)};
+}
+
 export function scopedOutcomeCatalog(grade: number, subject: SubjectKey, known: string[]) {
   const items = new Map<string, string>();
   if (subject === 'matematik') {

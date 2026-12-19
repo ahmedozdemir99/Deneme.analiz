@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import type { KazanimResult, SubjectKey } from '../types/exam';
-import { outcomeKey } from '../utils/outcomeFollowup';
+import { isMeasuredOutcome, outcomeKey, summarizeMeasuredOutcomes } from '../utils/outcomeFollowup';
 
 export type FeedbackRow={id:string; name:string; classroom:string; outcomes:KazanimResult[]; date?:string; examName?:string};
 export const outcomeField='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
@@ -8,13 +8,12 @@ const recipientRow='grid min-w-0 grid-cols-[minmax(0,1fr)_min(43%,9rem)] items-c
 const button='inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-1.5 py-2 text-center text-xs leading-tight font-semibold text-blue-900 wrap-break-word hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50 sm:px-3 sm:text-sm';
 const recipientReportButton=button+' w-full';
 const format = (n:number) => new Intl.NumberFormat('tr-TR',{maximumFractionDigits:1}).format(n);
-const valid=(k:KazanimResult)=>k.soru>0 && k.dogru>=0 && k.yanlis>=0 && k.bos>=0 && k.dogru+k.yanlis+k.bos===k.soru;
 const advice=(p:number,blank:number)=>p<50
   ? (blank>0 ? 'Örnek bir soruyu adım adım çöz, ardından boş bıraktığın soruya dön.' : 'Kuralı bir örnek üzerinden tekrar et, sonra iki benzer soru çöz.')
   : 'Yanlışını incele ve bir sonraki derste kısa bir tekrar testiyle kontrol et.';
 const emptyHistory:FeedbackRow[]=[];
-export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, subjectLabel, singleStudentId, initialSection}:{
-  rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;initialSection?:string;
+export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, subjectLabel, singleStudentId, initialSection, showParticipation}:{
+  rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;initialSection?:string;showParticipation?:boolean;
 }) {
   const [choice,setChoice]=useState(()=>initialSection?'section:'+initialSection:'');
   const [pickerOpen,setPickerOpen]=useState(false);
@@ -50,20 +49,14 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     :section?rows.filter(row=>row.classroom===section):rows,[rows,section,selectedId]);
   const through=useMemo(()=>selectedId!==undefined?history.filter(row=>row.id===selectedId)
     :section?history.filter(row=>row.classroom===section):history,[history,section,selectedId]);
-  const topics=useMemo(()=>{
-    const items=new Map<string,{key:string;subject:SubjectKey;text:string;total:number;correct:number;wrong:number;blank:number}>();
-    for(const r of measured) for(const k of r.outcomes.filter(valid)){
-      const key=k.subject+':'+outcomeKey(k.text);
-      const t=items.get(key)??{key,subject:k.subject,text:k.text,total:0,correct:0,wrong:0,blank:0};
-      t.total+=k.soru; t.correct+=k.dogru;t.wrong+=k.yanlis;t.blank+=k.bos;items.set(key,t);
-    }
-    return [...items.values()].map(t=>({...t,pct:100*t.correct/t.total})).sort((a,b)=>a.pct-b.pct||b.total-a.total);
-  },[measured]);
+  const topics=useMemo(()=>summarizeMeasuredOutcomes(measured),[measured]);
   const gaps=topics.filter(t=>t.pct<limit);
   const recipient=selected?`${selected.name} · ${selected.classroom}`:section?`${section} şubesi`:scope;
   // Gaps are already sorted from lowest success; keep the first priority for each lesson.
   const seenSubjects=new Set<SubjectKey>();
   const isGroupReport=selectedId===undefined;
+  const participantCount=useMemo(()=>new Set(measured.map(row=>row.id)).size,[measured]);
+  const participationLine=showParticipation && isGroupReport ? participantCount+' katılımcı' : '';
   const groupLabel=section?'Şube':'Sınıf düzeyi';
   const lessonPriorities=isGroupReport?gaps.filter(item=>{
     if(seenSubjects.has(item.subject))return false;
@@ -73,8 +66,9 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
   const classInstruction='Öncelikli kazanımı bir örnek üzerinden yeniden anlatın, ardından kısa bir kontrol sorusuyla pekiştirin.';
   const report=[
     'Kazanım geri bildirimi', examName + ' · ' + recipient,
+    ...(participationLine?[participationLine]:[]),
     `Öncelikli tekrar (%${limit} altı):`,
-    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${t.correct}/${t.total} doğru (%${format(t.pct)}), ${t.wrong} yanlış, ${t.blank} boş.${isGroupReport ? '' : ' '+advice(t.pct,t.blank)}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
+    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${t.correct}/${t.total} doğru (%${format(t.pct)}), ${t.wrong} yanlış, ${t.blank} boş.${participationLine ? ' Ölçülen: '+t.studentCount+'/'+participantCount+' öğrenci.' : isGroupReport ? '' : ' '+advice(t.pct,t.blank)}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
     ...(lessonPriorities.length?['',groupLabel+' için tekrar önerisi: '+classInstruction]:[]),
     ...(note.trim()?['', 'Öğretmen notu: '+note.trim()]:[]),
     'Ölçülmeyen kazanımlar bu rapora dahil değildir.',
@@ -83,7 +77,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
   const timeline=new Map<string,{correct:number;total:number}>();
   if(topic) for(const row of through) {
     const label=(row.date??'')+' · '+(row.examName??'Deneme');
-    for(const k of row.outcomes) if(valid(k)&&k.subject+':'+outcomeKey(k.text)===topic.key){
+    for(const k of row.outcomes) if(isMeasuredOutcome(k)&&k.subject+':'+outcomeKey(k.text)===topic.key){
       const t=timeline.get(label)??{correct:0,total:0};t.correct+=k.dogru;t.total+=k.soru;timeline.set(label,t);
     }
   }
@@ -130,7 +124,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     const heading=doc.createElement('h1');
     heading.textContent='Kazanım geri bildirimi';
     const scopeLine=doc.createElement('p');
-    scopeLine.textContent=examName + ' · ' + recipient;
+    scopeLine.textContent=examName + ' · ' + recipient + (participationLine?' · '+participationLine:'');
     const summary=doc.createElement('p');
     summary.textContent=`%${limit} altı · ${gaps.length} öncelikli / ${topics.length} ölçülen kazanım`;
     header.append(heading,scopeLine,summary);
@@ -168,7 +162,14 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
         for(const topic of group){
           const row=body.insertRow();
           for(const text of [topic.text, topic.correct+'/'+topic.total, String(topic.wrong), String(topic.blank), '%'+format(topic.pct)]){
-            row.insertCell().textContent=text;
+            const cell=row.insertCell();
+            cell.textContent=text;
+            if(cell.cellIndex===0 && participationLine){
+              const coverage=doc.createElement('small');
+              coverage.style.display='block';
+              coverage.textContent=topic.studentCount+'/'+participantCount+' öğrenci ölçüldü';
+              cell.append(coverage);
+            }
           }
         }
         frame.append(table);
@@ -280,9 +281,10 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
         })}
       </>}
     </div>}
+    {participationLine&&<p className="text-sm font-semibold text-blue-900">{recipient} · {participationLine}</p>}
     {!topics.length?<p className="text-sm text-slate-600">Bu kapsamda soru bazında ölçülmüş kazanım bulunmuyor. Ölçülmeyen kazanımlar eksik sayılmaz.</p>:<>
       <p className="text-sm text-slate-700">{gaps.length} öncelikli kazanım · {topics.length} ölçülen kazanım. Şube özetinde öğrenci adı listelenmez.</p>
-      {section&&<p className="text-sm font-semibold text-blue-900">{section} şubesi · {examName}</p>}
+      {section&&!participationLine&&<p className="text-sm font-semibold text-blue-900">{section} şubesi · {examName}</p>}
       {lessonPriorities.length>0&&<details className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-sm">
         <summary className="cursor-pointer font-semibold text-blue-900">Ders ders ilk tekrar öncelikleri</summary>
         <ul className="mt-2 space-y-2">

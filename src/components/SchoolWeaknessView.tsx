@@ -1,11 +1,11 @@
 import { GeneralOutcomeFollowup, type SaveGeneralOutcomes } from './GeneralOutcomeFollowup';
+import { summarizeSchoolOutcomes } from '../utils/outcomeFollowup';
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
 import { ExamArchiveState, SubjectKey } from '../types/exam';
 import {
-  buildSchoolKazanimWeaknesses,
   formatTrNumber,
   getAttendedExams,
 } from '../utils/analytics';
@@ -54,12 +54,10 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
   }, [state.students]);
 
-  const kazanimWeaknesses = useMemo(() => {
-    const all = buildSchoolKazanimWeaknesses(state, selectedClass, selectedExamId);
-    return selectedSubject === 'ALL'
-      ? all
-      : all.filter((k) => k.subject === selectedSubject);
-  }, [state, selectedClass, selectedSubject, selectedExamId]);
+  const { participantCount, outcomes: kazanimWeaknesses } = useMemo(
+    () => summarizeSchoolOutcomes(state, selectedClass, selectedExamId, selectedSubject),
+    [state, selectedClass, selectedSubject, selectedExamId],
+  );
 
   const subjectUrgentStudents = useMemo(() => {
     const subjects = selectedSubject === 'ALL' ? SUBJECT_LIST.map(s => s.key) : [selectedSubject];
@@ -156,7 +154,11 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
               En Düşük Başarılı Kazanımlar ({kazanimWeaknesses.length} Kazanım)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Son deneme verilerine göre en düşük ortalamadan en yükseğe sıralanmıştır.
+              {selectedClass === 'ALL' ? 'Tüm şubeler' : selectedClass + ' şubesi'} · {participantCount} katılımcı
+              {selectedExamId === 'ALL' ? ' · Her öğrencinin son tamamladığı deneme' : ''}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Başarı, doğru yanıtların ölçülen sorulara oranıdır. Boş bırakılan sorular sayılır; sonucu olmayanlar sayılmaz.
             </p>
           </div>
 
@@ -171,8 +173,8 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                   <tr>
                     <th className="px-4 py-2.5">Ders</th>
                     <th className="px-4 py-2.5">Kazanım</th>
-                    <th className="px-3 py-2.5 text-right">Eksik Öğrenci</th>
-                    <th className="px-4 py-2.5 text-right">Ort. Başarı</th>
+                    <th className="px-3 py-2.5 text-right">Ölçülen / Katılan</th>
+                    <th className="px-4 py-2.5 text-right">Başarı</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -183,20 +185,21 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                       </td>
                       <td className="px-4 py-2.5 text-slate-800">{k.text}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-slate-600 tabular-nums">
-                        {k.strugglingStudentCount} / {k.studentCount}
+                        {k.studentCount} / {participantCount}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-bold tabular-nums">
                         <span
                           className={
-                            k.avgSuccessPct < 35
+                            k.pct < 35
                               ? 'text-red-700'
-                              : k.avgSuccessPct < 60
+                              : k.pct < 60
                               ? 'text-amber-700'
                               : 'text-emerald-700'
                           }
                         >
-                          %{k.avgSuccessPct}
+                          %{formatTrNumber(k.pct,1)}
                         </span>
+                        <small className="block font-medium text-slate-600">{k.correct}/{k.total} doğru</small>
                       </td>
                     </tr>
                   ))}
