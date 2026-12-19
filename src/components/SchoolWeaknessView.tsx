@@ -175,7 +175,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                   <tr>
                     <th className="px-4 py-2.5">Ders</th>
                     <th className="px-4 py-2.5">Kazanım</th>
-                    <th scope="col" className="w-24 px-2 py-2.5 text-center sm:w-28 sm:px-3">
+                    <th scope="col" className="w-28 px-1.5 py-2.5 text-center sm:w-32 sm:px-2">
                       <span className="block">Başarı</span>
                       <span className="block text-[10px] font-medium text-slate-600">Doğru / Katılan</span>
                     </th>
@@ -188,12 +188,12 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                         {SUBJECT_MAP[k.subject].shortLabel}
                       </td>
                       <td className="px-3 py-2.5 text-slate-800 [overflow-wrap:anywhere] sm:px-4">{k.text}</td>
-                      <td className="px-2 py-2.5 text-center sm:px-3">
-                        <div className="flex flex-col items-center gap-1 whitespace-nowrap tabular-nums">
-                          <span className="inline-flex min-w-14 justify-center rounded-full bg-blue-50 px-2 py-1 font-bold leading-none text-blue-900 ring-1 ring-inset ring-blue-200">
+                      <td className="px-1.5 py-2.5 text-center sm:px-2">
+                        <div className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                          <span className="inline-flex min-w-11 justify-center rounded-md bg-blue-50 px-1.5 py-1 text-[11px] font-bold leading-none text-blue-900 ring-1 ring-inset ring-blue-200">
                             {successBadgePercent.format(k.correctStudentCount / participantCount)}
                           </span>
-                          <span className="text-[11px] font-medium leading-none text-slate-600">{k.correctStudentCount}/{participantCount}</span>
+                          <span className="inline-flex min-w-11 justify-center rounded-md bg-violet-50 px-1.5 py-1 text-[11px] font-bold leading-none text-violet-900 ring-1 ring-inset ring-violet-200">{k.correctStudentCount}/{participantCount}</span>
                         </div>
                       </td>
                     </tr>

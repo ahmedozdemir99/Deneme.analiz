@@ -120,8 +120,10 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
       td:not(:first-child) { white-space: nowrap; text-align: center; vertical-align: middle; font-variant-numeric: tabular-nums; }
       td:last-child { font-weight: 700; }
       .group-print tbody td { padding-block: .85mm; }
-      .report-success-percent { display: block; width: max-content; min-width: 12mm; margin: 0 auto; text-align: center; padding: .45mm 1.6mm; border: .55pt solid #a8bdd4; border-radius: 4mm; color: #193957; background: #edf4fb; font-weight: 700; line-height: 1.1; }
-      .report-success-count { display: block; text-align: center; margin-top: .65mm; color: #35465a; font-size: 8pt; font-weight: 500; }
+      .report-success-pair { display: inline-flex; align-items: center; justify-content: center; gap: 1mm; white-space: nowrap; }
+      .report-success-pair span { display: inline-block; min-width: 10mm; padding: .55mm 1.2mm; border: .55pt solid; border-radius: 1.5mm; font-size: 8pt; font-weight: 700; line-height: 1.1; text-align: center; }
+      .report-success-percent { color: #193957; background: #edf4fb; border-color: #a8bdd4 !important; }
+      .report-success-count { color: #4c2677; background: #f4effb; border-color: #c7b5df !important; }
       .report-success-label { display: block; color: #35465a; font-size: 8pt; font-weight: 400; }
       footer { margin-top: 3mm; break-inside: avoid; }
       .teacher-note { white-space: pre-wrap; }
@@ -130,6 +132,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
         .table-frame { overflow-x: auto; }
         table { min-width: 480px; }
         table.group-print { min-width: 0; }
+        .group-print col:last-child { width: max(22%, 26mm) !important; }
       }
       @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
     `;
@@ -193,7 +196,10 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
             const count=doc.createElement('span');
             count.className='report-success-count';
             count.textContent=topic.correctStudentCount+'/'+participantCount;
-            cell.append(percent,count);
+            const pair=doc.createElement('span');
+            pair.className='report-success-pair';
+            pair.append(percent,count);
+            cell.append(pair);
           }else{
             for(const value of [topic.correct+'/'+topic.total,String(topic.wrong),String(topic.blank),'%'+format(topic.pct)]){
               row.insertCell().textContent=value;
