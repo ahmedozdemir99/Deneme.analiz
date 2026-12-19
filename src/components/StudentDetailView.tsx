@@ -405,11 +405,11 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
       </section>
 
       {/* Dedicated Önceki ↔ Sonraki Deneme Karşılaştırma Paneli (Ders Ders & Toplam Net) */}
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <section aria-labelledby="student-exam-comparison" className="min-w-0 rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-col gap-3 border-b border-slate-200 px-3 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <GitCompareArrows className="h-4 w-4 text-blue-700" />
+            <h2 id="student-exam-comparison" className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <GitCompareArrows className="size-4 shrink-0 text-blue-700" aria-hidden="true" />
               Önceki ve Sonraki Deneme Karşılaştırması (Ders Ders & Toplam Net)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -420,13 +420,14 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
           </div>
 
           {sortedExams.length >= 2 ? (
-            <div className="no-print flex flex-wrap items-center gap-2 text-xs">
-              <label className="flex items-center gap-1.5 font-medium text-slate-600">
+            <div className="no-print grid w-full min-w-0 max-w-sm gap-2 text-xs lg:w-80 lg:shrink-0">
+              <label className="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 font-medium text-slate-600">
                 <span>Önceki:</span>
                 <select
+                  aria-label="Önceki deneme"
                   value={baseExamId}
                   onChange={(e) => setBaseExamId(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
+                  className="min-h-10 w-full min-w-0 truncate rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
                 >
                   <option value="AUTO_PREV">Bir Önceki Deneme</option>
                   {sortedExams.map((ex) => (
@@ -437,12 +438,13 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                 </select>
               </label>
 
-              <label className="flex items-center gap-1.5 font-medium text-slate-600">
+              <label className="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 font-medium text-slate-600">
                 <span>Sonraki:</span>
                 <select
+                  aria-label="Sonraki deneme"
                   value={targetExamId}
                   onChange={(e) => setTargetExamId(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
+                  className="min-h-10 w-full min-w-0 truncate rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
                 >
                   <option value="AUTO_LATEST">Son Deneme ({latest.examName})</option>
                   {sortedExams.map((ex) => (
@@ -473,18 +475,30 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
           )}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Deneme karşılaştırma tablosu">
+          <table className={`w-full border-collapse text-left text-xs ${compareBase ? 'min-w-[544px] table-fixed' : 'min-w-[740px]'}`}>
+            {compareBase && (
+              <colgroup>
+                <col className="w-[100px] sm:w-[24%]" />
+                <col className="w-[86px] sm:w-[15%]" />
+                <col className="w-[86px] sm:w-[15%]" />
+                <col className="w-[88px] sm:w-[14%]" />
+                <col className="w-[96px] sm:w-[16%]" />
+                <col className="w-[88px] sm:w-[16%]" />
+              </colgroup>
+            )}
             <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
               <tr>
-                <th className="px-4 py-2.5">Ders</th>
+                <th scope="col" className="px-2.5 py-2.5 sm:px-4">Ders</th>
                 {compareBase ? (
                   <>
-                    <th className="px-3 py-2.5 text-right">
-                      Önceki ({compareBase.examName.slice(0, 18)})
+                    <th scope="col" className="border-l border-slate-200 px-2 py-2.5 text-right sm:px-3">
+                      <span className="block">Önceki</span>
+                      <span className="line-clamp-2 wrap-anywhere text-[10px] font-medium text-slate-600" title={compareBase.examName}>{compareBase.examName}</span>
                     </th>
-                    <th className="px-3 py-2.5 text-right">
-                      Sonraki ({compareTarget.examName.slice(0, 18)})
+                    <th scope="col" className="border-l border-slate-200 px-2 py-2.5 text-right sm:px-3">
+                      <span className="block">Sonraki</span>
+                      <span className="line-clamp-2 wrap-anywhere text-[10px] font-medium text-slate-600" title={compareTarget.examName}>{compareTarget.examName}</span>
                     </th>
                     <th className="px-3 py-2.5 text-right">Net Değişimi (Δ)</th>
                     <th className="px-3 py-2.5 text-right">D / Y / B Farkı</th>
@@ -514,28 +528,28 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   const pctDiff = cur.basariYuzdesi - prev.basariYuzdesi;
                   return (
                     <tr key={s.key} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 font-sans font-semibold text-slate-900">
-                        <span className="inline-flex items-center gap-2">
+                      <th scope="row" className="px-2.5 py-2.5 font-sans font-semibold text-slate-900 sm:px-4">
+                        <span className="inline-flex items-center gap-1.5 sm:gap-2">
                           <span
-                            className="h-2.5 w-2.5 rounded-full"
+                            className="size-2 shrink-0 rounded-full sm:size-2.5"
                             style={{ backgroundColor: s.color }}
                           />
-                          {s.label} ({s.questionCount})
+                          <span>{s.label} ({s.questionCount})</span>
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-slate-600">
-                        <span className="font-semibold text-slate-800">
+                      </th>
+                      <td className="border-l border-slate-200 px-2 py-2.5 text-right text-slate-600 sm:px-3">
+                        <span className="block whitespace-nowrap font-semibold text-slate-800">
                           {formatTrNumber(prev.reported === false ? undefined : prev.net, 2)}
-                        </span>{' '}
-                        <span className="text-[10px] text-slate-400">
+                        </span>
+                        <span className="block whitespace-nowrap text-[10px] text-slate-600">
                           ({count(prev, 'dogru')}D {count(prev, 'yanlis')}Y {count(prev, 'bos')}B)
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-right text-slate-700">
-                        <span className="font-bold text-slate-900">
+                      <td className="border-l border-slate-200 px-2 py-2.5 text-right text-slate-700 sm:px-3">
+                        <span className="block whitespace-nowrap font-bold text-slate-900">
                           {formatTrNumber(cur.reported === false ? undefined : cur.net, 2)}
-                        </span>{' '}
-                        <span className="text-[10px] text-slate-400">
+                        </span>
+                        <span className="block whitespace-nowrap text-[10px] text-slate-600">
                           ({count(cur, 'dogru')}D {count(cur, 'yanlis')}Y {count(cur, 'bos')}B)
                         </span>
                       </td>
@@ -620,17 +634,17 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
               {/* TOPLAM NET Comparison Row */}
               {compareBase ? (
                 <tr className="border-t-2 border-slate-300 bg-blue-50/50 font-bold">
-                  <td className="px-4 py-3 font-sans text-blue-950">TOPLAM NET (90 Soru)</td>
-                  <td className="px-3 py-3 text-right text-slate-800">
-                    {formatTrNumber(compareBase.toplam.net, 2)}{' '}
-                    <span className="text-[10px] font-normal text-slate-500">
+                  <th scope="row" className="px-2.5 py-3 font-sans text-blue-950 sm:px-4">TOPLAM NET (90 Soru)</th>
+                  <td className="border-l border-slate-200 px-2 py-3 text-right text-slate-800 sm:px-3">
+                    <span className="block whitespace-nowrap">{formatTrNumber(compareBase.toplam.net, 2)}</span>
+                    <span className="block whitespace-nowrap text-[10px] font-normal text-slate-600">
                       ({count(compareBase.toplam, 'dogru')}D {count(compareBase.toplam, 'yanlis')}Y{' '}
                       {count(compareBase.toplam, 'bos')}B)
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-right text-blue-900">
-                    {formatTrNumber(compareTarget.toplam.net, 2)}{' '}
-                    <span className="text-[10px] font-normal text-slate-600">
+                  <td className="border-l border-slate-200 px-2 py-3 text-right text-blue-900 sm:px-3">
+                    <span className="block whitespace-nowrap">{formatTrNumber(compareTarget.toplam.net, 2)}</span>
+                    <span className="block whitespace-nowrap text-[10px] font-normal text-slate-600">
                       ({count(compareTarget.toplam, 'dogru')}D {count(compareTarget.toplam, 'yanlis')}Y{' '}
                       {count(compareTarget.toplam, 'bos')}B)
                     </span>
