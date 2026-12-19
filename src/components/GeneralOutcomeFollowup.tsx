@@ -9,8 +9,9 @@ import { OutcomeMapEditor } from './OutcomeMapEditor';
 export interface GeneralOutcomeChange { examId:string; subject:SubjectKey; rows:GeneralOutcomeRows; map:Map<number,string> }
 export type SaveGeneralOutcomes=(change:GeneralOutcomeChange)=>{changed:number;preserved:number};
 
-export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, subject, onSave}:{
+export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, subject, onSave, onReportSectionChange, reportLimit, onReportLimitChange}:{
   state:ExamArchiveState;lowerGrade?:LowerGrade;examId:string;classroom:string;subject:SubjectKey|'ALL';onSave?:SaveGeneralOutcomes;
+  onReportSectionChange?:(section:string)=>void;reportLimit?:number;onReportLimitChange?:(limit:number)=>void;
 }) {
   const grade=lowerGrade??8;
   const {subjects,subjectMap}=examPresentation(lowerGrade);
@@ -104,7 +105,7 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
         {message&&<p role={message.error?'alert':'status'} className={message.error?'text-sm text-red-700':'text-sm text-emerald-700'}>{message.text}</p>}
       </div>}
     </details>}
-    <OutcomeFeedback key={classroom} rows={rows} history={history} scope={`${grade}. sınıf`}
+    <OutcomeFeedback key={classroom} onGroupScopeChange={onReportSectionChange} repeatLimit={reportLimit} onRepeatLimitChange={onReportLimitChange} rows={rows} history={history} scope={`${grade}. sınıf`}
       groupRows={groupRows} groupExamName={exam?.name??'Her öğrencinin son tamamladığı deneme'} initialSection={classroom==='ALL'?undefined:classroom} examName={exam?.name??'Tüm genel denemeler'} subjectLabel={s=>subjectMap[s].label}/>
   </div>;
 }

@@ -36,6 +36,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
     return ordered.length > 0 ? ordered[ordered.length - 1].id : 'ALL';
   });
   const [selectedClass, setSelectedClass] = useState('ALL');
+  const [feedbackLimit, setFeedbackLimit] = useState(70);
   const [selectedSubject, setSelectedSubject] = useState<SubjectKey | 'ALL'>('ALL');
 
   const [supportMode, setSupportMode] = useState<'latest' | 'three' | 'all'>('three');
@@ -146,7 +147,8 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
       </div>
 
       <GeneralOutcomeFollowup key={selectedExamId+':'+selectedClass+':'+selectedSubject} state={state} lowerGrade={lowerGrade} examId={selectedExamId}
-        classroom={selectedClass} subject={selectedSubject} onSave={onSaveOutcomes}/>
+        classroom={selectedClass} subject={selectedSubject} onSave={onSaveOutcomes}
+        onReportSectionChange={setSelectedClass} reportLimit={feedbackLimit} onReportLimitChange={setFeedbackLimit}/>
       {/* Main 2-column Grid */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Weakest Kazanımlar Table */}
@@ -155,7 +157,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
             <h2 className="text-sm font-bold text-slate-900">
               En Düşük Başarılı Kazanımlar ({kazanimWeaknesses.length} Kazanım)
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p aria-live="polite" className="mt-0.5 text-xs text-slate-500">
               {selectedClass === 'ALL' ? 'Tüm şubeler' : selectedClass + ' şubesi'} · {participantCount} katılımcı
               {selectedExamId === 'ALL' ? ' · Her öğrencinin son tamamladığı deneme' : ''}
             </p>
@@ -169,7 +171,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
               Bu seçimde kazanım verisi yok. Kazanım tablosu içeren bir sonuç dosyası yükleyin veya soru sonuçlarını yukarıdan eşleştirin.
             </div>
           ) : (
-            <div className="max-h-[600px] overflow-y-auto">
+            <div key={selectedExamId+":"+selectedClass+":"+selectedSubject} className="max-h-[600px] overflow-y-auto">
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
                   <tr>

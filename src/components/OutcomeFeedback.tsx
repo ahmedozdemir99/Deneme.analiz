@@ -12,15 +12,18 @@ const advice=(p:number,blank:number)=>p<50
   ? (blank>0 ? 'Örnek bir soruyu adım adım çöz, ardından boş bıraktığın soruya dön.' : 'Kuralı bir örnek üzerinden tekrar et, sonra iki benzer soru çöz.')
   : 'Yanlışını incele ve bir sonraki derste kısa bir tekrar testiyle kontrol et.';
 const emptyHistory:FeedbackRow[]=[];
-export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, subjectLabel, singleStudentId, initialSection, groupRows, groupExamName}:{
+export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, subjectLabel, singleStudentId, initialSection, groupRows, groupExamName, onGroupScopeChange, repeatLimit, onRepeatLimitChange}:{
   rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;initialSection?:string;groupRows?:FeedbackRow[];groupExamName?:string;
+  onGroupScopeChange?:(section:string)=>void;repeatLimit?:number;onRepeatLimitChange?:(limit:number)=>void;
 }) {
   const [choice,setChoice]=useState(()=>initialSection?'section:'+initialSection:'');
   const [pickerOpen,setPickerOpen]=useState(false);
   const [expandedSection,setExpandedSection]=useState<string|null>(null);
   const pickerId=useId();
   const pickerButton=useRef<HTMLButtonElement>(null);
-  const [limit,setLimit]=useState(70);
+  const [localLimit,setLocalLimit]=useState(70);
+  const limit=repeatLimit??localLimit;
+  const setLimit=onRepeatLimitChange??setLocalLimit;
   const [draft,setDraft]=useState({recipientKey:'',text:''});
   const [status,setStatus]=useState('');
   const [focus,setFocus]=useState('');
@@ -240,6 +243,8 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     setStatus('');
     setPickerOpen(false);
     pickerButton.current?.focus();
+    if(value==='')onGroupScopeChange?.('ALL');
+    else if(value.startsWith('section:'))onGroupScopeChange?.(value.slice(8));
   }
   async function shareStudentFeedback(){
     if(!selected)return;
@@ -277,6 +282,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     </div>
     {!singleStudentId&&<div id={pickerId} hidden={!pickerOpen} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
       {pickerOpen&&<>
+        {onGroupScopeChange&&<p className="px-2 text-xs text-slate-600">Şube raporu seçimi alttaki kazanım tablosunu da günceller.</p>}
         <div className={recipientRow+' rounded-lg border border-transparent'}>
           <h4 className="min-w-0 px-1 font-semibold text-slate-900">{gradeLabel}</h4>
           <button type="button" className={recipientReportButton} aria-pressed={!effectiveChoice} onClick={()=>chooseRecipient('')}>
