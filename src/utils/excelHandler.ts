@@ -857,10 +857,23 @@ export interface LeaderboardExportRow {
 export function exportLeaderboardToExcel(
   sortedExams: ExamMeta[],
   rows: LeaderboardExportRow[],
-  grade: LowerGrade | undefined = rows[0] ? lowerGradeOf(rows[0].student) : undefined
+  grade: LowerGrade | undefined = rows[0] ? lowerGradeOf(rows[0].student) : undefined,
+  selectedExam?: ExamMeta,
 ): void {
   const { subjects: SUBJECT_LIST, point, pointShort } = examPresentation(grade);
   const wb = XLSX.utils.book_new();
+
+  if (selectedExam) {
+    const headers = ['Sıra', 'Adı Soyadı', 'Şube', 'Öğrenci No', 'Deneme', point, 'Toplam Net', ...SUBJECT_LIST.map(s => `${s.label} Net`)];
+    const data = rows.map((row, index) => [
+      index + 1, row.student.name, row.student.sinif, row.student.numara, selectedExam.name,
+      Number.isFinite(row.avgLgs) ? row.avgLgs : '—', row.avgToplamNet,
+      ...SUBJECT_LIST.map(s => Number.isFinite(row.avgSubjectNets[s.key]) ? row.avgSubjectNets[s.key] : '—'),
+    ]);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([headers, ...data]), 'Deneme Sıralaması');
+    XLSX.writeFile(wb, `Deneme_Siralamasi_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    return;
+  }
 
   // Sheet 1: Genel Sıralama ve Ortalamalar (Ortalamalar her öğrencinin yalnızca girdiği deneme sayısına bölünür)
   const summaryHeaders = [
