@@ -24,15 +24,18 @@ export function TeacherApprovals({ adminUid }: { adminUid: string }) {
 
   const changeRole = async (account: DenemeAccount) => {
     const role = account.role === 'student' ? 'teacher' : 'student';
-    const roleLabel = role === 'teacher' ? 'öğretmen' : 'öğrenci';
     const identifier = account.email || account.uid;
-    if (!window.confirm(`${account.displayName} (${identifier}) hesabı Deneme Analiz ve Bilge Akademi’de ${roleLabel} olarak güncellensin mi?`)) return;
+    const label = `${account.displayName} (${identifier})`;
+    const prompt = role === 'teacher'
+      ? `${label} hesabı Deneme Analiz ve Bilge Akademi’de öğretmen olarak onaylansın mı?`
+      : `${label} hesabının öğretmen onayı Deneme Analiz ve Bilge Akademi’de kaldırılsın mı?`;
+    if (!window.confirm(prompt)) return;
 
     setBusy(account.uid);
     setMessage(null);
     try {
       await changeDenemeAccountRole(account, role);
-      setMessage({ text: `${account.displayName} hesabı ${roleLabel} olarak güncellendi.` });
+      setMessage({ text: role === 'teacher' ? 'Öğretmen hesabı onaylandı.' : 'Öğretmen onayı kaldırıldı.' });
       setList((current) => current.status === 'ready' ? {
         status: 'ready',
         accounts: current.accounts.map((entry) => entry.uid === account.uid ? { ...entry, role } : entry),
@@ -95,12 +98,12 @@ export function TeacherApprovals({ adminUid }: { adminUid: string }) {
             <div className="min-w-0 break-words text-sm">
               <p className="font-semibold">{account.displayName}</p>
               <p className="text-slate-600">{account.email || account.uid}</p>
-              <p className="text-slate-600">{account.role === 'teacher' ? 'Öğretmen' : 'Öğrenci'}</p>
+              <p className="text-slate-600">{account.role === 'teacher' ? 'Öğretmen' : 'Öğretmen olarak onaylı değil'}</p>
             </div>
             <div className="grid gap-2">
               <button type="button" disabled={busy !== null} onClick={() => void changeRole(account)}
                 className="min-h-11 w-full rounded-lg border border-blue-200 px-3 py-2 text-center text-sm font-semibold text-blue-800 disabled:opacity-50">
-                {busy === account.uid ? 'İşlem sürüyor…' : account.role === 'teacher' ? 'Öğrenciye çevir' : 'Öğretmen olarak onayla'}
+                {busy === account.uid ? 'İşlem sürüyor…' : account.role === 'teacher' ? 'Öğretmen onayını kaldır' : 'Öğretmen olarak onayla'}
               </button>
               <button type="button" disabled={busy !== null} onClick={() => void removeAccount(account)}
                 className="min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-700 disabled:opacity-50">

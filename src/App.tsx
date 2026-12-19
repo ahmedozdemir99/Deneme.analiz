@@ -43,8 +43,6 @@ const SchoolWeaknessView = React.lazy(() => import('./components/SchoolWeaknessV
 const UploadModal = React.lazy(() => import('./components/UploadModal').then(module => ({ default: module.UploadModal })));
 const LeaderboardView = React.lazy(() => import('./components/LeaderboardView').then(module => ({ default: module.LeaderboardView })));
 const TeacherApprovals = React.lazy(() => import('./TeacherApprovals').then(module => ({ default: module.TeacherApprovals })));
-const StudentPortal = React.lazy(() => import('./StudentPortal').then(module => ({ default: module.StudentPortal })));
-const StudentLinkControl = React.lazy(() => import('./StudentPortal').then(module => ({ default: module.StudentLinkControl })));
 const LowerGradesView = React.lazy(() => import('./standalone/LowerGradesView').then(module => ({ default: module.LowerGradesView })));
 const ExamScanDialog = React.lazy(() => import('./components/ExamScanDialog').then(module => ({ default: module.ExamScanDialog })));
 
@@ -52,6 +50,29 @@ function ScreenLoading() {
   return <p role="status" className="mx-auto my-8 w-fit text-sm text-slate-600">
     <Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />Bölüm hazırlanıyor…
   </p>;
+}
+
+function OpeningWorkspace() {
+  return (
+    <main data-workspace-loading className="min-h-dvh bg-slate-50" aria-busy="true">
+      <p role="status" className="sr-only">Uygulama açılıyor.</p>
+      <div className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-4 sm:px-6">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-blue-700 text-white">
+            <GraduationCap className="size-5" aria-hidden="true" />
+          </span>
+          <h1 className="text-base font-bold text-slate-900">LGS Deneme Analiz</h1>
+        </div>
+        <div aria-hidden="true" className="mx-auto grid max-w-7xl grid-cols-3 gap-2 px-4 pb-3 sm:grid-cols-6 sm:px-6">
+          {Array.from({ length: 6 }, (_, index) => <span key={index} className="h-10 rounded-lg bg-slate-100 motion-safe:animate-pulse" />)}
+        </div>
+      </div>
+      <div aria-hidden="true" className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
+        <div className="h-28 rounded-xl border border-slate-200 bg-white motion-safe:animate-pulse" />
+        <div className="h-40 rounded-xl border border-slate-200 bg-white motion-safe:animate-pulse" />
+      </div>
+    </main>
+  );
 }
 
 type AccountAccess = Awaited<ReturnType<typeof readDenemeAccess>> | { role: 'error'; message: string };
@@ -293,51 +314,51 @@ export default function App() {
     navItems.push({ id: 'approvals', label: 'Öğretmen Onayları', icon: <ShieldCheck className="h-4 w-4" /> });
   }
 
-  if (!cloud.authReady || !googleUser) {
+  if (!cloud.authReady || (googleUser && !role)) return <OpeningWorkspace />;
+
+  if (!googleUser) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-8">
         <section className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm" aria-labelledby="sign-in-title">
           <GraduationCap className="mx-auto size-9 text-blue-700" aria-hidden="true" />
           <h1 id="sign-in-title" className="mt-3 text-xl font-bold text-slate-900">LGS Deneme Analiz</h1>
-          {cloud.authReady ? (
-            <>
-              <p className="mt-2 text-sm text-slate-600">Deneme sonuçlarına erişmek için Google hesabınızla giriş yapın.</p>
-              <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogle()}
-                className="mt-5 min-h-11 w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
-                {cloud.isSigningIn ? 'Google açılıyor…' : 'Google ile Giriş Yap'}
-              </button>
-              {cloud.errorMessage && <p role="alert" className="mt-3 text-sm text-red-700">{cloud.errorMessage}</p>}
-              {cloud.errorMessage && !cloud.isInIframe && (
-                <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogleRedirect()}
-                  className="mt-2 min-h-11 px-2 text-sm font-medium text-blue-700 underline disabled:opacity-60">
-                  Yönlendirme ile Giriş Yap
-                </button>
-              )}
-            </>
-          ) : <p role="status" className="mt-3 text-sm text-slate-600"><Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />Oturum kontrol ediliyor…</p>}
+          <p className="mt-2 text-sm text-slate-600">Öğretmen ve yöneticiler Google hesabıyla giriş yapabilir.</p>
+          <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogle()}
+            className="mt-5 min-h-11 w-full rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
+            {cloud.isSigningIn ? 'Google açılıyor…' : 'Google ile Giriş Yap'}
+          </button>
+          {cloud.errorMessage && <p role="alert" className="mt-3 text-sm text-red-700">{cloud.errorMessage}</p>}
+          {cloud.errorMessage && !cloud.isInIframe && (
+            <button type="button" disabled={cloud.isSigningIn} onClick={() => void cloud.signInWithGoogleRedirect()}
+              className="mt-2 min-h-11 px-2 text-sm font-medium text-blue-700 underline disabled:opacity-60">
+              Yönlendirme ile Giriş Yap
+            </button>
+          )}
         </section>
       </main>
     );
   }
 
-  if (!role || role === 'error') {
+  if (role === 'error') {
     return (
       <main className="mx-auto mt-12 max-w-sm space-y-4 rounded-xl border bg-white p-5 text-sm">
-        {role === 'error' ? (
-          <>
-            <p role="alert">{access?.role === 'error' ? access.message : 'Hesap yetkisi doğrulanamadı.'}</p>
-            {googleUser.email && <p className="break-all text-xs text-slate-600">Açık Google hesabı: {googleUser.email}</p>}
-            <button type="button" onClick={refreshAccess} className="mr-3 min-h-11 rounded-lg border px-3 py-2">Yeniden dene</button>
-            <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
-          </>
-        ) : <p role="status">Hesap yetkisi kontrol ediliyor…</p>}
+      <p role="alert">{access?.role === 'error' ? access.message : 'Hesap yetkisi doğrulanamadı.'}</p>
+      {googleUser.email && <p className="break-all text-xs text-slate-600">Açık Google hesabı: {googleUser.email}</p>}
+      <button type="button" onClick={refreshAccess} className="mr-3 min-h-11 rounded-lg border px-3 py-2">Yeniden dene</button>
+      <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
       </main>
     );
   }
   if (role === 'student') {
-    return <React.Suspense fallback={<ScreenLoading />}>
-      <StudentPortal key={googleUser.uid} uid={googleUser.uid} onRefresh={refreshAccess} onSignOut={() => void cloud.signOutFromCloud()} />
-    </React.Suspense>;
+    return (
+      <main className="mx-auto mt-12 max-w-sm space-y-3 rounded-xl border bg-white p-5 text-sm">
+        <h1 className="text-lg font-bold">Yalnızca öğretmen erişimi</h1>
+        <p>Öğrenci sonuçları bu uygulamada görüntülenmez. Öğretmeniniz sonucu PDF veya çıktı olarak paylaşabilir.</p>
+        <p className="text-slate-600">Öğretmenseniz yöneticiden onay isteyin.</p>
+        <button type="button" onClick={refreshAccess} className="mr-3 min-h-11 rounded-lg border px-3 py-2">Onayı kontrol et</button>
+        <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
+      </main>
+    );
   }
 
   const schoolLabel = archive.exams[0]?.schoolName;
@@ -474,7 +495,6 @@ export default function App() {
           </>
         ) : activeTab === 'students' && selectedStudent ? (
           <>
-            {canManageAccounts && <StudentLinkControl key={selectedStudent.id} student={selectedStudent} directoryAdminUid={googleUser.uid} />}
             <StudentDetailView
               student={selectedStudent}
               nextExamOrder={nextExamOrder}

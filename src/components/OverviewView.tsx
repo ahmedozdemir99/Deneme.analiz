@@ -33,7 +33,6 @@ import {
   ChevronRight,
   Users,
   Search,
-  GitCompareArrows,
   FileSpreadsheet,
 } from 'lucide-react';
 import { ExamArchiveState } from '../types/exam';
@@ -285,6 +284,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       fen: ex.schoolSubjectNets?.fen ?? null,
     }));
   }, [sortedExams]);
+  const overviewCompareId = useId();
+  const overviewExamId = useId();
+  const overviewPickerStyle = 'h-11 min-w-0 w-full truncate rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-800 focus:border-blue-600 focus:outline-none';
   const trendGradientId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const trendSeries = trendMode === 'subjects'
     ? SUBJECT_LIST.map((s) => ({ key: s.key, label: s.label, color: PROGRESS_SUBJECT_COLORS[s.key] }))
@@ -395,32 +397,36 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="w-full min-w-0 shrink-0 sm:max-w-xs">
           {sortedExams.length >= 2 ? (
-            <>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <span>Önceki:</span>
-                <select
-                  value={compareExamId}
-                  onChange={(e) => setCompareExamId(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
-                >
-                  <option value="AUTO_PREV">Bir Önceki Deneme</option>
-                  {sortedExams
-                    .filter((ex) => ex.id !== activeExam?.id)
-                    .map((ex) => (
-                      <option key={ex.id} value={ex.id}>
-                        {ex.name}
-                      </option>
-                    ))}
-                  <option value="NONE">Karşılaştırma Yok</option>
-                </select>
-              </label>
+            <div className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-xs font-semibold text-slate-700">
+              <label htmlFor={overviewCompareId}>Önceki:</label>
+              <select
+                id={overviewCompareId}
+                value={compareExamId}
+                onChange={(event) => setCompareExamId(event.target.value)}
+                className={overviewPickerStyle}
+              >
+                <option value="AUTO_PREV">Bir Önceki Deneme</option>
+                {sortedExams.filter((exam) => exam.id !== activeExam?.id).map((exam) => (
+                  <option key={exam.id} value={exam.id}>{exam.name}</option>
+                ))}
+                <option value="NONE">Karşılaştırma Yok</option>
+              </select>
 
-              <GitCompareArrows className="hidden h-4 w-4 text-slate-400 sm:block" />
-
-              {examPicker('Genel Bakış için deneme')}
-            </>
+              <label htmlFor={overviewExamId}>Deneme:</label>
+              <select
+                id={overviewExamId}
+                aria-label="Genel Bakış için deneme"
+                value={activeExam?.id ?? ''}
+                onChange={(event) => setTargetExamId(event.target.value)}
+                className={overviewPickerStyle}
+              >
+                {[...sortedExams].reverse().map((exam) => (
+                  <option key={exam.id} value={exam.id}>{exam.name} · D{exam.examOrder}</option>
+                ))}
+              </select>
+            </div>
           ) : (
             <button
               type="button"

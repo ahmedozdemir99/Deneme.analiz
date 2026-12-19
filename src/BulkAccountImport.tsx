@@ -49,9 +49,9 @@ export function BulkAccountImport() {
 
   return (
     <details className="rounded-xl border border-slate-200 bg-white p-4">
-      <summary className="cursor-pointer font-semibold text-slate-900">Toplu hesap yükle</summary>
+      <summary className="cursor-pointer font-semibold text-slate-900">Toplu öğretmen yükle</summary>
       <div className="mt-3 space-y-3">
-        <p className="text-sm text-slate-600">Excel veya CSV dosyasına E-posta ve Rol, öğrenci satırlarına ayrıca Okul No yazın. E-posta, girişte kullanılacak Google hesabına ait olmalı.</p>
+        <p className="text-sm text-slate-600">Excel veya CSV dosyasına E-posta ve Rol sütunlarını ekleyin. Rol alanına Öğretmen yazın. E-posta, girişte kullanılacak Google hesabına ait olmalı.</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={download} className="min-h-11 rounded-lg border px-3 text-sm">Excel şablonunu indir</button>
           <button type="button" onClick={() => fileInput.current?.click()} disabled={busy} className="min-h-10 rounded-lg border px-3 text-sm disabled:opacity-50">Dosya seç</button>
@@ -68,12 +68,11 @@ export function BulkAccountImport() {
             {!preview.available && <p role="alert" className="text-sm text-slate-700">Önizleme hazır. Toplu kaydetme için Firebase’de hesap aktarımı kuralının yayımlanması gerekiyor.</p>}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[38rem] text-left text-sm">
-                <thead className="border-b"><tr><th className="p-2">Satır</th><th className="p-2">E-posta</th><th className="p-2">Rol</th><th className="p-2">Öğrenci</th><th className="p-2">Durum</th></tr></thead>
+                <thead className="border-b"><tr><th className="p-2">Satır</th><th className="p-2">E-posta</th><th className="p-2">Rol</th><th className="p-2">Durum</th></tr></thead>
                 <tbody>
                   {preview.rows.map((row) => (
                     <tr key={row.line} className="border-b border-slate-100 align-top">
                       <td className="p-2">{row.line}</td><td className="break-all p-2">{row.email || '—'}</td><td className="p-2">{row.role || '—'}</td>
-                      <td className="p-2">{row.name ? `${row.name} (${row.number})` : row.number || '—'}</td>
                       <td className="p-2">{'error' in row ? row.error : saved.has(row.email) ? 'Kaydedildi' : failed.has(row.email) ? 'Kaydedilemedi' : 'Hazır'}</td>
                     </tr>
                   ))}

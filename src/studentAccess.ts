@@ -3,19 +3,12 @@ import type { User } from 'firebase/auth';
 import { FirebaseError } from 'firebase/app';
 import { collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
 import { sharedDb } from './firebase';
-import type { StudentProfile } from './types/exam';
-import { sanitizeFirestoreId } from './utils/cloudBackup';
 
-const archiveId = 'bilge_ortak_arsiv';
 export const administratorEmail = 'ahmedkadiri99@gmail.com';
 
 export type AccountRole = 'student' | 'teacher';
 
-type AccountImportDetails = { role: 'teacher' } | {
-  role: 'student'; studentId: string; studentNumber: string; studentName: string;
-};
-
-export type AccountImport = { email: string } & AccountImportDetails;
+export type AccountImport = { email: string; role: 'teacher' };
 
 type DenemeAccess = { role: 'admin' } | { role: AccountRole; profileRole: AccountRole };
 
@@ -32,14 +25,6 @@ function accountDocument(uid: string) {
 
 function contactDocument(uid: string) {
   return doc(sharedDb, 'users', uid, 'private', 'contact');
-}
-
-function studentDocument(id: string) {
-  return doc(sharedDb, 'denemeArchives', archiveId, 'students', id);
-}
-
-function linkDocument(uid: string) {
-  return doc(sharedDb, 'denemeStudentLinks', uid);
 }
 
 function importDocument(email: string) {
@@ -99,7 +84,7 @@ async function registerAccount(user: User): Promise<AccountRole> {
   let hasPendingImport = false;
   if (pendingRef) {
     try {
-      hasPendingImport = (await getDocFromServer(pendingRef)).exists();
+      hasPendingImport = (await getDocFromServer(pendingRef)).data()?.role === 'teacher';
     } catch (error) {
       if (!isPermissionDenied(error)) throw error;
     }
@@ -109,9 +94,9 @@ async function registerAccount(user: User): Promise<AccountRole> {
     const profile = await transaction.get(profileRef);
     const contact = await transaction.get(contactRef);
     const pending = withImport && pendingRef ? await transaction.get(pendingRef) : null;
-    const imported = pending?.data() as AccountImportDetails | undefined;
+    const imported = pending?.data()?.role === 'teacher';
     const currentRole = profile.data()?.role;
-    const role = currentRole === 'admin' ? 'admin' : imported?.role ?? currentRole ?? 'student';
+    const role = currentRole === 'admin' ? 'admin' : imported ? 'teacher' : currentRole ?? 'student';
     if (!profile.exists()) {
       transaction.set(profileRef, {
         uid: user.uid,
@@ -127,10 +112,6 @@ async function registerAccount(user: User): Promise<AccountRole> {
       transaction.set(contactRef, { ownerId: user.uid, email, updatedAt: serverTimestamp() });
     }
     if (imported && pending && currentRole !== 'admin') {
-      if (imported.role === 'student') {
-        const { studentId, studentNumber, studentName } = imported;
-        transaction.set(linkDocument(user.uid), { studentId, studentNumber, studentName });
-      }
       transaction.delete(pending.ref);
     }
     return role === 'teacher' ? 'teacher' : 'student';
@@ -213,39 +194,5 @@ export async function changeDenemeAccountRole(account: DenemeAccount, role: Acco
       if (legacy.exists()) throw new Error('Bu hesabın eski arşivden gelen öğretmen yetkisi var.');
     }
     transaction.update(profile.ref, { role, updatedAt: serverTimestamp() });
-  });
-}
-
-export async function readStudentResults(uid: string): Promise<StudentProfile | null> {
-  const link = await getDocFromServer(linkDocument(uid));
-  if (!link.exists()) return null;
-  const student = await getDocFromServer(studentDocument(link.data().studentId));
-  if (!student.exists()) return null;
-  const { numara, name, sinif, exams } = student.data();
-  if (!Array.isArray(exams)) throw new Error('Öğrenci kaydı okunamadı.');
-  return { id: student.id, numara, name, sinif, exams };
-}
-
-export async function linkDenemeStudent(uid: string, student: StudentProfile) {
-  const snapshot = await getDocFromServer(studentDocument(sanitizeFirestoreId(student.id, 'stu')));
-  const record = snapshot.data();
-  if (!record || record.numara !== student.numara || record.name !== student.name) {
-    throw new Error('Öğrenci ortak arşivde bulunamadı. Önce güncel arşivi ortak buluta yedekleyin veya buluttan geri yükleyin.');
-  }
-  await setDoc(linkDocument(uid), {
-    studentId: snapshot.id,
-    studentNumber: record.numara,
-    studentName: record.name,
-  });
-}
-
-export async function unlinkDenemeStudent(uid: string, student: StudentProfile) {
-  const ref = linkDocument(uid);
-  await runTransaction(sharedDb, async (transaction) => {
-    const snapshot = await transaction.get(ref);
-    if (snapshot.data()?.studentId !== sanitizeFirestoreId(student.id, 'stu')) {
-      throw new Error('Bu hesap seçili öğrenciye bağlı değil.');
-    }
-    transaction.delete(ref);
   });
 }
