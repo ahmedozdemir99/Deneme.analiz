@@ -1,10 +1,11 @@
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Trophy,
   Search,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   FileSpreadsheet,
   FileUp,
@@ -54,6 +55,59 @@ interface LeaderboardViewProps {
   };
   onSelectStudent: (studentId: string) => void;
   onOpenUpload: () => void;
+}
+
+function RankingTableViewport({ children, embedded }: { children: React.ReactNode; embedded?: boolean }) {
+  const pane = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const [maximum, setMaximum] = useState(0);
+  const [position, setPosition] = useState(0);
+
+  useEffect(() => {
+    const element = pane.current;
+    const table = element?.firstElementChild;
+    if (!element || !table) return;
+    const measure = () => {
+      setMaximum(Math.max(0, element.scrollWidth - element.clientWidth));
+      setPosition(Math.round(element.scrollLeft));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, []);
+
+  const move = (delta: number) => pane.current?.scrollBy({ left: delta });
+  const arrowStyle = 'grid size-8 shrink-0 place-items-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-blue-50 disabled:opacity-40';
+
+  return (
+    <div className={`min-w-0 rounded-xl border border-slate-200 bg-white ${embedded ? 'order-4' : ''}`}>
+      {maximum > 1 && (
+        <div className="no-print hidden items-center gap-3 rounded-t-xl border-b border-slate-200 bg-slate-50 px-3 py-1.5 md:flex">
+          <span className="shrink-0 text-xs font-semibold text-slate-600">Tabloyu yatay kaydır</span>
+          <button type="button" className={arrowStyle} disabled={position <= 0}
+            aria-label="Tabloyu sola kaydır" aria-controls={id} onClick={() => move(-300)}>
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+          <input type="range" aria-label="Tablonun yatay konumu" aria-controls={id}
+            className="min-w-0 flex-1 accent-blue-700" min={0} max={maximum}
+            value={Math.min(position, maximum)} onChange={event => {
+              if (pane.current) pane.current.scrollLeft = event.currentTarget.valueAsNumber;
+            }} />
+          <button type="button" className={arrowStyle} disabled={position >= maximum - 1}
+            aria-label="Tabloyu sağa kaydır" aria-controls={id} onClick={() => move(300)}>
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <div ref={pane} id={id} role="region" aria-label="Deneme sonuçları tablosu"
+        tabIndex={maximum > 1 ? 0 : undefined} onScroll={event => setPosition(Math.round(event.currentTarget.scrollLeft))}
+        className="min-w-0 overflow-x-auto rounded-b-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
+        {children}
+      </div>
+    </div>
+  );
 }
 
 type GeneralRankMetric =
@@ -795,7 +849,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         </div>
       ) : viewMode === 'summary' ? (
         /* SUMMARY + EXPANDABLE PER-EXAM SUBJECT BREAKDOWN TABLE */
-        <div className={`min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white ${embedded ? "order-4" : ""}`}>
+        <RankingTableViewport embedded={embedded}>
           <table className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
               <tr>
@@ -862,19 +916,19 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 {sortedExams.map((ex, idx) => (
                   <th
                     key={ex.id}
-                    className="min-w-[108px] border-l border-slate-200 bg-slate-100/70 px-3 py-2.5 text-right"
+                    className="min-w-[108px] border-l border-slate-200 bg-slate-100/70 px-3 py-2.5 text-right lg:px-2"
                     title={`${idx + 1}. Deneme: ${ex.name} (${ex.examDate})`}
                   >
                     <div className="font-bold text-slate-800">
                       {selectedExam ? 'Seçili Deneme' : `${idx + 1}. Deneme`}
                       {activeSubjectMeta ? ` (${activeSubjectMeta.shortLabel})` : ''}
                     </div>
-                    <div className="max-w-[100px] truncate text-[10px] font-normal text-slate-500">
+                    <div className="max-w-[100px] truncate text-[10px] font-normal text-slate-500 md:whitespace-normal md:wrap-break-word">
                       {ex.name}
                     </div>
                   </th>
                 ))}
-                <th className="border-l border-slate-200 px-3 py-3 text-center">Kart</th>
+                <th className="min-w-[68px] border-l border-slate-200 px-3 py-3 text-center">Kart</th>
               </tr>
             </thead>
 
@@ -1088,7 +1142,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectStudent(row.student.id)}
-                          className="deneme-segment inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 hover:border-blue-300 hover:bg-blue-50"
+                          className="deneme-segment inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 hover:border-blue-300 hover:bg-blue-50"
                           title="Öğrenci kartını aç"
                         >
                           Aç
@@ -1260,10 +1314,10 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               </tfoot>
             )}
           </table>
-        </div>
+        </RankingTableViewport>
       ) : (
         /* FULL MULTI-EXAM SUBJECT MATRIX TABLE (ORTALAMA | 1. Deneme | 2. Deneme | 3. Deneme ...) */
-        <div className={`min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white ${embedded ? "order-4" : ""}`}>
+        <RankingTableViewport embedded={embedded}>
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold text-slate-700">
@@ -1485,7 +1539,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               </tfoot>
             )}
           </table>
-        </div>
+        </RankingTableViewport>
       )}
     </section>
   );

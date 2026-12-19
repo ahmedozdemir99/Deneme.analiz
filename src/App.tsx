@@ -337,7 +337,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A]">
-      {/* Clean 3-Zone Top Bar */}
+      {/* Brand and actions stay separate from the navigation. */}
       <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-6 lg:px-8">
           {/* Zone 1: Brand */}
@@ -351,42 +351,17 @@ export default function App() {
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-700 text-white sm:size-9">
               <GraduationCap className="h-5 w-5" />
             </div>
-            <div className="leading-tight">
-              <div className="font-display text-xs font-extrabold tracking-tight text-slate-900 sm:whitespace-nowrap sm:text-sm">
+            <div className="min-w-0 leading-tight">
+              <div className="font-display text-xs font-extrabold tracking-tight text-slate-900 sm:text-sm">
                 LGS Deneme Analiz
               </div>
-              <div className="hidden max-w-[200px] truncate text-[11px] font-medium text-slate-500 xl:block">
+              <div className="hidden wrap-break-word text-[11px] font-medium text-slate-500 md:block">
                 {schoolLabel || '8. Sınıf Öğrenci Takip Arşivi'}
               </div>
             </div>
           </button>
 
-          {/* Zone 2: Navigation */}
-          {grade === 8 && <nav className="hidden items-center gap-1 xl:flex" aria-label="Ana menü">
-            {navItems.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    if (item.id !== 'students') setSelectedStudentId(null);
-                  }}
-                  className={`inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors ${
-                    isActive
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  {item.icon}
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>}
-
-          {/* Zone 3: Actions (Cloud Backup + PWA Install + Primary Upload CTA) */}
+          {/* Actions (Cloud Backup + PWA Install + Primary Upload CTA) */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <CloudBackupControl
               cloud={cloud}
@@ -431,8 +406,8 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile navigation row */}
-        {grade === 8 && <div className={`mx-auto grid max-w-7xl grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 xl:hidden ${canManageAccounts ? 'sm:grid-cols-4' : 'sm:grid-cols-6'}`}>
+        {/* Navigation gets its own row, even on desktop. */}
+        {grade === 8 && <nav aria-label="Ana menü" className={`mx-auto grid max-w-7xl grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 lg:px-8 ${canManageAccounts ? 'sm:grid-cols-4 lg:grid-cols-7' : 'sm:grid-cols-6'}`}>
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -443,7 +418,8 @@ export default function App() {
                   setActiveTab(item.id);
                   if (item.id !== 'students') setSelectedStudentId(null);
                 }}
-                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold leading-tight sm:text-xs ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold leading-tight sm:text-xs lg:min-h-10 lg:flex-row lg:gap-1.5 lg:px-2 [&>svg]:shrink-0 ${
                   isActive
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -454,11 +430,11 @@ export default function App() {
               </button>
             );
           })}
-        </div>}
+        </nav>}
       </header>
 
       {/* Main Content Container */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      <main className={`mx-auto w-full min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 ${activeTab === 'leaderboard' || (activeTab === 'students' && !selectedStudent) ? 'max-w-[96rem]' : 'max-w-7xl'}`}>
         {/* Optional Feedback Banner */}
         {bannerMessage && (
           <div
