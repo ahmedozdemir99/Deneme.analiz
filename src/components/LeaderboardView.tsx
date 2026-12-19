@@ -26,11 +26,12 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Rectangle,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
+import type { BarShapeProps } from 'recharts';
 import {
   ExamArchiveState,
   ExamMeta,
@@ -42,6 +43,35 @@ import { formatLgsScore, formatTrDelta, formatTrNumber, getAttendedExams, partic
 import { previousRankingExam } from '../utils/rankingScope';
 import { exportLeaderboardToExcel } from '../utils/excelHandler';
 import { VIVID_PALETTE } from './ChartTypeSelector';
+
+function RankingScoreBar({ x, y, width, height, value, fill, background, payload }: BarShapeProps) {
+  const score = formatTrNumber(Array.isArray(value) ? value[1] : value, 2);
+  const labelWidth = score.length * 7 + 10;
+  const inside = Math.abs(width) >= labelWidth;
+  const left = background?.x ?? 0;
+  const right = left + (background?.width ?? labelWidth);
+  // Keep zero and very short bars true to scale; their values stay beside the bar, without a popup.
+  const start = Math.min(x, x + width);
+  const end = Math.max(x, x + width);
+  const spaceRight = right - end;
+  const spaceLeft = start - left;
+  const labelX = inside ? (start + end) / 2 : spaceRight >= labelWidth ? end + labelWidth / 2
+    : spaceLeft >= labelWidth ? start - labelWidth / 2 : (left + right) / 2;
+  return (
+    <g role="img" aria-label={`${payload.fullName} (${payload.sinif}): ${score}`}>
+      {width !== 0 && (
+        <Rectangle x={x} y={y} width={width} height={height} fill={fill}
+          radius={width < 0 ? [6, 0, 0, 6] : [0, 6, 6, 0]} />
+      )}
+      <text className="ranking-bar-value" x={labelX} y={y + height / 2} textAnchor="middle"
+        dominantBaseline="central" fontSize={11} fontWeight={700} pointerEvents="none"
+        fill={inside ? '#ffffff' : '#0f172a'} stroke={inside ? '#0f172a' : '#ffffff'}
+        strokeWidth={inside ? 1.75 : 2.5} strokeLinejoin="round" paintOrder="stroke">
+        {score}
+      </text>
+    </g>
+  );
+}
 
 interface LeaderboardViewProps {
   lowerGrade?: LowerGrade;
@@ -827,7 +857,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
       {/* Optional Top-15 Colorful Visual Chart */}
       {showChart && chartData.length > 0 && (
-        <section className={`min-w-0 rounded-xl border border-slate-200 bg-white p-5 ${embedded ? "order-3" : ""}`}>
+        <section className={`min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5 ${embedded ? "order-3" : ""}`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
@@ -844,29 +874,17 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <BarChart
                 data={chartData}
                 layout="vertical"
-                margin={{ top: 4, right: 24, left: 10, bottom: 4 }}
+                margin={{ top: 4, right: 14, left: 4, bottom: 4 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} />
+                <XAxis type="number" domain={[(min: number) => Math.min(0, min), 'auto']} tick={{ fontSize: 11, fill: '#475569' }} />
                 <YAxis
                   type="category"
                   dataKey="name"
                   width={150}
                   tick={{ fontSize: 11, fill: '#0F172A', fontWeight: 600 }}
                 />
-                <Tooltip
-                  formatter={(value) => [
-                    formatTrNumber(Number(value), 2),
-                    activeCriterionLabel,
-                  ]}
-                  labelFormatter={(_, payload) => {
-                    const item = payload?.[0]?.payload as
-                      | { fullName: string; sinif: string }
-                      | undefined;
-                    return item ? `${item.fullName} (${item.sinif})` : '';
-                  }}
-                />
-                <Bar dataKey="value" radius={[0, 6, 6, 0]} maxBarSize={22}>
+                <Bar dataKey="value" shape={RankingScoreBar} maxBarSize={22} isAnimationActive={false}>
                   {chartData.map((_, idx) => (
                     <Cell
                       key={`cell_${idx}`}
