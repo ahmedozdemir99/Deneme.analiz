@@ -17,14 +17,24 @@ const PAGE_STYLE = `
   p { margin: 0; }
   .report-detail { color: #37465a; overflow-wrap: anywhere; }
   .sheet + .sheet { break-before: page; }
-  table { width: 100%; table-layout: fixed; border-collapse: collapse; font: inherit; font-variant-numeric: tabular-nums; }
+  table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font: inherit; font-variant-numeric: tabular-nums; }
   thead { display: table-header-group; }
   tfoot { display: table-row-group; }
   tr { break-inside: avoid; page-break-inside: avoid; }
-  th, td { position: static; border: .5pt solid #aab6c6; padding: .85mm .85mm; vertical-align: middle; text-align: right; overflow-wrap: anywhere; }
+  th, td { position: static; border: 0; border-right: .65pt solid #a0adbb; border-bottom: .65pt solid #a0adbb; padding: .85mm .85mm; vertical-align: middle; text-align: right; overflow-wrap: anywhere; }
+  thead tr:first-child th { border-top: .65pt solid #a0adbb; }
+  thead tr:first-child > :first-child, tbody tr > :first-child, tfoot tr > :first-child { border-left: .65pt solid #a0adbb; }
   th { background: #eef1f4; color: #172435; font-weight: 700; }
-  th.report-metric { background: #dcebf9; color: #152e49; }
+  thead tr:last-child th { border-bottom: 1.2pt solid #63758b; }
+  th.report-metric-lgs, th.report-metric-net { text-align: center; color: #152e49; }
+  th.report-metric-lgs { background: #d7e7f8; }
+  th.report-metric-net { background: #e4efe9; }
+  td.report-metric-lgs, td.report-metric-net { white-space: nowrap; }
+  tbody tr:nth-child(even) td.report-metric-lgs { background: #f0f5fb; }
+  tbody tr:nth-child(even) td.report-metric-net { background: #f2f7f4; }
   .report-divider { border-left: 1.3pt solid #50637b; }
+  .report-metric-split { border-left: 1.4pt solid #40536b; }
+  tbody td { border-bottom: .8pt solid #8796a8; }
   .report-rank { white-space: nowrap; overflow-wrap: normal; }
   td:nth-child(2), thead tr:first-child th:nth-child(2) { text-align: left; }
   tr > :first-child { text-align: center; }
@@ -97,13 +107,15 @@ export function printRankingTable(source: HTMLTableElement, opts: RankingPrintOp
     const nameWidth = opts.summary ? 21 : 15;
     const rankWidth = 4;
     const dataWidth = 100 - rankWidth - nameWidth;
-    const scoreColumns = opts.summary ? 0 : 1 + count;
+    const subjectStart = opts.fixedColumns - opts.subjectCount;
+    const scoreColumns = opts.summary ? 2 : 1 + count;
     const weights = opts.fixedColumns - 2 + count * examWidth * (opts.summary ? 1.45 : 1) + scoreColumns * .3;
     for (let i = 0; i < opts.fixedColumns + count * examWidth; i++) {
       const col = doc.createElement('col');
       const isExamColumn = i >= opts.fixedColumns;
       const isMatrixScore = !opts.summary && i >= 2 && (i - 1) % examWidth === 0;
-      const weight = opts.summary && isExamColumn ? 1.45 : isMatrixScore ? 1.3 : 1;
+      const isSummaryMetric = opts.summary && i >= subjectStart - 2 && i < subjectStart;
+      const weight = opts.summary && isExamColumn ? 1.45 : isMatrixScore || isSummaryMetric ? 1.3 : 1;
       col.style.width = `${i === 0 ? rankWidth : i === 1 ? nameWidth : dataWidth * weight / weights}%`;
       colgroup.append(col);
     }
@@ -126,18 +138,15 @@ export function printRankingTable(source: HTMLTableElement, opts: RankingPrintOp
           clone.querySelectorAll('[style]').forEach(node => node.removeAttribute('style'));
           clone.removeAttribute('style');
           if (rowIndex === 0 && part === source.tHead && column === 0) clone.classList.add('report-rank');
-          const subjectStart = opts.fixedColumns - opts.subjectCount;
           if (opts.summary) {
-            if (part === source.tHead && column >= subjectStart - 2 && column < subjectStart) {
-              clone.classList.add('report-metric');
-            }
+            if (column === subjectStart - 2) clone.classList.add('report-metric-lgs', 'report-divider');
+            if (column === subjectStart - 1) clone.classList.add('report-metric-net', 'report-metric-split');
             if (column === subjectStart) clone.classList.add('report-divider');
           } else if (!groupedHeader) {
             const firstMetric = opts.subjectCount + (detailHeader ? 0 : 2);
-            if (detailHeader && column >= firstMetric && column < firstMetric + 2) {
-              clone.classList.add('report-metric');
-            }
-            if (column === firstMetric) clone.classList.add('report-divider');
+            if (column === firstMetric) clone.classList.add('report-metric-net', 'report-divider');
+            if (column === firstMetric + 1) clone.classList.add('report-metric-lgs', 'report-metric-split');
+            if (column === firstMetric + 2) clone.classList.add('report-divider');
           }
           tr.append(clone);
         }
