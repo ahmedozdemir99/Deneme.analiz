@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cloudArchiveReceipt, revisionForLocalCopies, writeLocalBackupCopies } from './localBackupReceipt';
+import { cloudArchiveReceipt, revisionForLocalCopies, writeLocalBackupCopies, summarizeSharedBackup } from './localBackupReceipt';
 
 test('a cloud upload remains confirmed when the browser cannot save an archive copy', () => {
   const quota = () => { throw new Error('quota'); };
@@ -38,6 +38,17 @@ test('shared restore distinguishes an LGS-only backup from lower-grade results',
   const local = { branchesSaved: true, lgsSaved: true };
   const exam = { id: 'test', name: 'Örnek', fileName: 'test.pdf', schoolName: '', location: '', examDate: '', uploadedAt: '', examOrder: 1, studentCount: 0 };
   assert.match(sharedRestoreReceipt(local, {exams:[exam],students:[]}).text, /8. sınıf: 1 deneme.*henüz 5–7. sınıf denemesi yok/);
-  assert.match(sharedRestoreReceipt(local, {exams:[exam],students:[],lowerGrades:{5:{exams:[exam],students:[]}}}).text, /Ara sınıflar \(5\. sınıf: 1\)/);
+  assert.match(sharedRestoreReceipt(local, {exams:[exam],students:[],lowerGrades:{5:{exams:[exam],students:[]}}}).text, /5\. sınıf: 1 deneme/);
   assert.doesNotMatch(sharedRestoreReceipt({branchesSaved:true,lgsSaved:false}, {exams:[],students:[]}).text, /Ara sınıflar/);
+});
+
+test('branch-only backups remain restorable; empty cloud never replaces a device archive', () => {
+  assert.equal(summarizeSharedBackup({ exams: [], students: [] }, 0).total, 0);
+  assert.equal(summarizeSharedBackup({ exams: [], students: [] }, 1).total, 1);
+  const branchExam = { id: 'example', name: 'Demo', date: '2026-12-18', subject: 'matematik' as const, results: [] };
+  const summary = summarizeSharedBackup({ exams: [], students: [], lowerGrades: {
+    5: { exams: [], students: [], branchExams: [branchExam] },
+  } }, 0);
+  assert.equal(summary.total, 1);
+  assert.match(summary.text, /5\. sınıf: 0 deneme, 1 branş denemesi/);
 });

@@ -1,3 +1,4 @@
+import { GeneralOutcomeFollowup, type SaveGeneralOutcomes } from './GeneralOutcomeFollowup';
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -11,6 +12,7 @@ import {
 
 interface SchoolWeaknessViewProps {
   lowerGrade?: LowerGrade;
+  onSaveOutcomes?: SaveGeneralOutcomes;
   state: ExamArchiveState;
   onSelectStudent: (studentId: string) => void;
 }
@@ -19,6 +21,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
   state,
   onSelectStudent,
   lowerGrade,
+  onSaveOutcomes,
 }) => {
   const { subjects: SUBJECT_LIST, subjectMap: SUBJECT_MAP } = examPresentation(lowerGrade);
   const sortedExams = useMemo(
@@ -98,6 +101,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {sortedExams.length > 0 && (
             <select
+              aria-label="Eksik analizi denemesi"
               value={selectedExamId}
               onChange={(e) => setSelectedExamId(e.target.value)}
               className="max-w-[220px] rounded-lg border border-blue-300 bg-blue-50/50 px-3 py-1.5 text-xs font-semibold text-blue-900 focus:border-blue-600 focus:outline-none"
@@ -112,6 +116,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
           )}
 
           <select
+            aria-label="Eksik analizi şubesi"
             value={selectedClass}
             onChange={(e) => setSelectedClass(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
@@ -125,6 +130,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
           </select>
 
           <select
+            aria-label="Eksik analizi dersi"
             value={selectedSubject}
             onChange={(e) => setSelectedSubject(e.target.value as SubjectKey | 'ALL')}
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
@@ -139,6 +145,8 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
         </div>
       </div>
 
+      <GeneralOutcomeFollowup key={selectedExamId+':'+selectedClass+':'+selectedSubject} state={state} lowerGrade={lowerGrade} examId={selectedExamId}
+        classroom={selectedClass} subject={selectedSubject} onSave={onSaveOutcomes}/>
       {/* Main 2-column Grid */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Weakest Kazanımlar Table */}
@@ -154,7 +162,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
 
           {kazanimWeaknesses.length === 0 ? (
             <div className="px-5 py-12 text-center text-xs text-slate-500">
-              Kazanım verisi bulunamadı. Toplu Sonuç Belgesi içeren PDF yüklendiğinde tüm kazanımlar otomatik analiz edilir.
+              Bu seçimde kazanım verisi yok. Kazanım tablosu içeren bir sonuç dosyası yükleyin veya soru sonuçlarını yukarıdan eşleştirin.
             </div>
           ) : (
             <div className="max-h-[600px] overflow-y-auto">

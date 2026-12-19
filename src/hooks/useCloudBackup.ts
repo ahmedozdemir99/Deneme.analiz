@@ -1,6 +1,6 @@
 import { mergeGradeScopes } from '../standalone/lowerGradeArchives';
 import { RecoveryCopyError, savePreMergeRecoveryCopy } from '../utils/cloudRecoveryCopy';
-import { cloudArchiveReceipt, sharedRestoreReceipt, revisionForLocalCopies } from '../utils/localBackupReceipt';
+import { cloudArchiveReceipt, sharedRestoreReceipt, revisionForLocalCopies, summarizeSharedBackup, type CloudRestorePreview } from '../utils/localBackupReceipt';
 import type { BranchExam } from '../utils/branchHistory';
 import { readBranchExams, mergeBranchBackup, makeArchiveJson } from '../utils/branchArchive';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -44,6 +44,8 @@ export type CloudSyncStatus =
   | 'offline';
 
 export interface UseCloudBackupResult {
+  restorePreview: CloudRestorePreview | null;
+  answerRestorePreview: (confirmed: boolean) => void;
   user: User | null;
   authReady: boolean;
   syncStatus: CloudSyncStatus;
@@ -205,6 +207,20 @@ export function useCloudBackup(
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [hasPendingChanges, setHasPendingChanges] = useState(false);
+  const [restorePreview, setRestorePreview] = useState<CloudRestorePreview | null>(null);
+  const restoreAnswerRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const answerRestorePreview = useCallback((confirmed: boolean) => {
+    const answer = restoreAnswerRef.current;
+    restoreAnswerRef.current = null;
+    setRestorePreview(null);
+    answer?.(confirmed);
+  }, []);
+  const confirmRestore = useCallback((preview: CloudRestorePreview): Promise<boolean> => {
+    return new Promise<boolean>((resolve) => {
+      restoreAnswerRef.current = resolve;
+      setRestorePreview(preview);
+    });
+  }, []);
 
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
   const currentHostname = typeof window !== 'undefined' ? window.location.hostname : '';
@@ -347,18 +363,30 @@ export function useCloudBackup(
     try {
       const cloud = await readSharedSnapshot(activeUser.uid);
       if (userRef.current?.uid !== activeUser.uid) return false;
-      if (cloud.exists) {
+      const scope = summarizeSharedBackup(cloud.archive, cloud.branches.length);
+      if (scope.total > 0) {
         const local = archiveRef.current;
-        if ((local.exams.length || local.students.length || readBranchExams().length || Object.values(local.lowerGrades ?? {}).some(s => s.exams.length || s.branchExams?.length)) &&
-            !window.confirm('Cihazdaki arşiv, son ortak bulut yedeğiyle değiştirilecek. Yedekte olmayan ara sınıflar korunacak. Yerel değişiklikler varsa önce JSON yedeği alın. Devam edilsin mi?')) {
-          setSyncStatus('idle');
-          return false;
+        const localBranches = readBranchExams();
+        if (local.students.length || summarizeSharedBackup(local, localBranches.length).total > 0) {
+          const approved = await confirmRestore({ summary: scope.text, savedAt: cloud.lastBackupAt });
+          if (userRef.current?.uid !== activeUser.uid) return false;
+          if (!approved) {
+            setSyncStatus(pendingExamIdsRef.current.size > 0 ? 'pending' : 'idle');
+            return false;
+          }
+          // Do not replace edits made while the preview was open.
+          if (archiveRef.current !== local || JSON.stringify(readBranchExams()) !== JSON.stringify(localBranches)) {
+            throw new Error('Önizleme açıkken cihazdaki arşiv değişti. Yerel kayıtlar korundu. Yeniden Buluttan Geri Yükle seçin.');
+          }
         }
         const restored = { ...cloud.archive, lowerGrades: mergeGradeScopes(local.lowerGrades, cloud.archive.lowerGrades) };
         const localSaved = onReplaceArchive(restored, cloud.branches);
         const copies = { branchesSaved: localSaved, lgsSaved: localSaved };
         if (!localSaved) {
-          if (restore) onNotify?.(sharedRestoreReceipt(copies, cloud.archive));
+          const notice = sharedRestoreReceipt(copies, cloud.archive, cloud.branches.length);
+          setErrorCode('local-restore-save-failed');
+          setErrorMessage(notice.text);
+          if (restore) onNotify?.(notice);
           setSyncStatus('error');
           return false;
         }
@@ -370,14 +398,14 @@ export function useCloudBackup(
         pendingExamIdsRef.current.clear();
         persistPendingExams(activeUser.uid);
         if (restore) {
-          onNotify?.(sharedRestoreReceipt(copies, cloud.archive));
+          onNotify?.(sharedRestoreReceipt(copies, cloud.archive, cloud.branches.length));
         }
       } else if (restore) {
-        onNotify?.({ type: 'info', text: 'Bulut hesabınızda henüz kayıtlı yedek bulunmuyor.' });
+        onNotify?.({ type: 'info', text: 'Ortak okul bulutunda geri yüklenecek deneme bulunamadı. Denemenin kayıtlı olduğu cihazda önce Buluta Yedekle seçilmeli.' });
       }
       if (cloud.lastBackupAt) persistBackupTimestamp(cloud.lastBackupAt);
-      setSyncStatus(pendingExamIdsRef.current.size > 0 ? 'pending' : cloud.exists ? 'synced' : 'idle');
-      return cloud.exists;
+      setSyncStatus(pendingExamIdsRef.current.size > 0 ? 'pending' : scope.total > 0 ? 'synced' : 'idle');
+      return scope.total > 0;
     } catch (error) {
       if (userRef.current?.uid !== activeUser.uid) return false;
       const friendly = parseFriendlyError(error);
@@ -386,7 +414,7 @@ export function useCloudBackup(
       setSyncStatus(navigator.onLine ? 'error' : 'offline');
       return false;
     }
-  }, [onNotify, onReplaceArchive, persistBackupTimestamp, persistPendingExams]);
+  }, [confirmRestore, onNotify, onReplaceArchive, persistBackupTimestamp, persistPendingExams]);
 
   // Complete any pending mobile/PWA redirect sign-in on startup
   useEffect(() => {
@@ -418,6 +446,7 @@ export function useCloudBackup(
       setAuthReady(true);
       const uid = nextUser?.uid ?? null;
       if (hydratedUidRef.current === uid) return;
+      answerRestorePreview(false);
       hydratedUidRef.current = uid;
       pendingExamIdsRef.current = new Set();
       setHasPendingChanges(false);
@@ -443,7 +472,7 @@ export function useCloudBackup(
       hydrationRef.current = null;
       setSyncStatus(pendingExamIdsRef.current.size > 0 ? 'pending' : 'idle');
     });
-  }, [readCloudArchive]);
+  }, [answerRestorePreview]);
 
   useEffect(() => {
     const handleOffline = () => setSyncStatus('offline');
@@ -541,6 +570,8 @@ export function useCloudBackup(
     authReady,
     syncStatus,
     lastBackupAt,
+    restorePreview,
+    answerRestorePreview,
     errorMessage,
     errorCode,
     isSigningIn,

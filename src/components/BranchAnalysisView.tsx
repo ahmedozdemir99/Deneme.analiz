@@ -223,7 +223,7 @@ export function BranchAnalysisView({ scope }: { scope?: ScopedBranchArchive } = 
           const remaining = next.find((item) => item.id === exam.id);
           if (!remaining?.results.some((row) => row.classroom === classroom)) setClassroom('');
         }} />
-        <BranchReport key={exam.id} allRows={exam.results} rows={results} exam={exam} exams={exams} onSaveOutcomes={(updated) => {
+        <BranchReport key={exam.id} allRows={exam.results} rows={results} exam={exam} exams={exams} lowerGrade={lowerGrade} onSaveOutcomes={(updated) => {
           const byId = new Map(updated.map(row => [branchStudentId(row), row]));
           setExams(updateArchive(current => current.map(item => item.id === exam.id ? {...item, results: item.results.map(row => {
             const incoming = byId.get(branchStudentId(row));

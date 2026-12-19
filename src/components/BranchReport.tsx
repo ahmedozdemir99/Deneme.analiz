@@ -1,3 +1,4 @@
+import type { LowerGrade } from '../types/exam';
 import type { BranchExam } from '../utils/branchHistory';
 import { BranchOutcomePanel } from './BranchOutcomePanel';
 import { useMemo, useState } from 'react';
@@ -53,7 +54,7 @@ function OutcomesTable({ rows }: { rows: ReturnType<typeof summarizeBranchOutcom
   );
 }
 
-export function BranchReport({ allRows, rows, exam, exams, onSaveOutcomes }: { allRows: BranchResult[]; rows: BranchResult[]; exam?: BranchExam; exams?: BranchExam[]; onSaveOutcomes?: (results: BranchResult[]) => void }) {
+export function BranchReport({ allRows, rows, exam, exams, onSaveOutcomes, lowerGrade }: { allRows: BranchResult[]; rows: BranchResult[]; exam?: BranchExam; exams?: BranchExam[]; lowerGrade?: LowerGrade; onSaveOutcomes?: (results: BranchResult[]) => void }) {
   const [tab, setTab] = useState<(typeof tabs)[number]>('Sıralama');
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState('');
@@ -162,7 +163,7 @@ export function BranchReport({ allRows, rows, exam, exams, onSaveOutcomes }: { a
             </tr>;
           })}
         </ResultsTable> : <p className={muted}>Seçili grupta Acil veya öncelikli destek düzeyinde öğrenci yok.</p>}
-        {exam && exams && onSaveOutcomes && <BranchOutcomePanel key={exam.id} exam={exam} exams={exams} rows={rows} onSave={onSaveOutcomes} />}
+        {exam && exams && onSaveOutcomes && <BranchOutcomePanel key={exam.id} exam={exam} exams={exams} rows={rows} lowerGrade={lowerGrade} onSave={onSaveOutcomes} />}
         <h3 className="font-bold">Kazanım eksikleri</h3>
         {outcomes.length > 0 ? <>
           <p className={muted}>Kazanımlar en düşük başarıdan en yükseğe sıralanır. Her satır, dosyada o kazanım için sonucu bulunan öğrencileri kapsar.</p>

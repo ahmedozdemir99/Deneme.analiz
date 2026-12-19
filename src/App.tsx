@@ -1,3 +1,4 @@
+import { applyGeneralOutcomeRows } from './utils/outcomeFollowup';
 import { applySessionNumberCorrection, findSessionNumberCorrections } from './utils/splitSessions';
 import type { BranchExam } from './utils/branchHistory';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -29,6 +30,7 @@ import { StudentCardsView } from './components/StudentCardsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { CloudBackupControl } from './components/CloudBackupControl';
 import { useCloudBackup } from './hooks/useCloudBackup';
+import { CloudRestoreConfirmation } from './components/CloudRestoreConfirmation';
 import { administratorEmail, readDenemeAccess, watchDenemeProfileRole } from './studentAccess';
 
 // Keep charting, import parsers and account-specific UI out of the sign-in bundle.
@@ -92,6 +94,12 @@ export default function App() {
   const [access, setAccess] = useState<(AccountAccess & { uid: string }) | null>(null);
   const [accessRevision, setAccessRevision] = useState(0);
   const role = googleUser && access?.uid === googleUser.uid ? access.role : undefined;
+  const { restorePreview, answerRestorePreview } = cloud;
+
+  useEffect(() => {
+    if (restorePreview && (role === 'student' || role === 'error' || !googleUser)) answerRestorePreview(false);
+  }, [answerRestorePreview, googleUser, restorePreview, role]);
+
   const canManageAccounts = role === 'admin' && googleUser?.email === administratorEmail;
   const activeTab = requestedTab === 'approvals' && !canManageAccounts ? 'students' : requestedTab;
 
@@ -540,7 +548,11 @@ export default function App() {
             onRestoreJsonLocal={restoreFileLocally}
           />
         ) : (
-          <SchoolWeaknessView state={analysis} onSelectStudent={handleSelectStudent} />
+          <SchoolWeaknessView state={analysis} onSelectStudent={handleSelectStudent} onSaveOutcomes={({examId,subject,rows,map})=>{
+            const result=applyGeneralOutcomeRows(archive,examId,subject,rows,map);
+            if(result.changed && !persistAndSet(result.next)) throw new Error('Kazanımlar kaydedilemedi; önceki arşiv korundu.');
+            return result;
+          }} />
         )}
         </React.Suspense>
       </main>
@@ -563,6 +575,7 @@ export default function App() {
       {scan.loaded && <React.Suspense fallback={null}>
         <ExamScanDialog open={scan.open} onClose={() => setScan({ loaded: true, open: false })} />
       </React.Suspense>}
+      {restorePreview && <CloudRestoreConfirmation preview={restorePreview} onAnswer={answerRestorePreview} />}
       <OfflineIndicator />
     </div>
   );

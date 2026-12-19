@@ -1,3 +1,4 @@
+import { applyGeneralOutcomeRows } from '../utils/outcomeFollowup';
 import { lazy, useMemo, useState } from 'react';
 import { AlertCircle, BarChart3, FolderArchive, GraduationCap, Trophy, Users } from 'lucide-react';
 import { StudentCardsView } from '../components/StudentCardsView';
@@ -129,7 +130,12 @@ export function LowerGradesView({ grade, archive, cloud, onChange, uploadOpen, o
           initialExamId={examId} onSelectStudent={selectStudent} onOpenUpload={onOpenUpload} />)}
     {mode === 'rank' && <Leaderboard lowerGrade={grade} state={analysis} archive={archive} onSelectStudent={selectStudent} onOpenUpload={onOpenUpload} />}
     {mode === 'overview' && <Overview lowerGrade={grade} state={analysis} onSelectStudent={selectStudent} onOpenUpload={onOpenUpload} />}
-    {mode === 'weakness' && <Weakness lowerGrade={grade} state={analysis} onSelectStudent={selectStudent} />}
+    {mode === 'weakness' && <Weakness lowerGrade={grade} state={analysis} onSelectStudent={selectStudent} onSaveOutcomes={({examId,subject,rows,map})=>{
+      const previous=freshest();
+      const result=applyGeneralOutcomeRows(previous,examId,subject,rows,map);
+      if(result.changed && !onChange({...previous,...result.next})) throw new Error('Kazanımlar kaydedilemedi; önceki arşiv korundu.');
+      return result;
+    }} />}
     {mode === 'branch' && <Branch scope={{ grade, exams: archive.branchExams ?? noBranches, update: updateBranchArchive }} />}
     {mode === 'archive' && <Archive lowerGrade={grade} state={analysis} archive={archive} cloud={cloud} onOpenUpload={onOpenUpload}
       onOpenExam={id => { setExamId(id); setMode('cards'); }}
