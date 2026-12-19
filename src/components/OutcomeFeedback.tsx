@@ -52,11 +52,107 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
     const win=window.open('','_blank');
     if(!win){setStatus('Yazdırma penceresi açılmadı. Metni kopyalayabilir veya indirebilirsiniz.');return;}
     win.opener=null;
-    win.document.title='Kazanım geri bildirimi';
-    const content=win.document.createElement('main');
-    content.style.cssText='font:14px/1.55 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;max-width:48rem;margin:1.5rem auto;padding:0 1rem';
-    content.textContent=report;
-    win.document.body.append(content);win.focus();win.print();
+    const doc=win.document;
+    doc.open();
+    doc.write('<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>');
+    doc.close();
+    doc.title='Kazanım geri bildirimi';
+    const style=doc.createElement('style');
+    style.textContent=`
+      @page { size: A4 portrait; margin: 10mm; }
+      * { box-sizing: border-box; }
+      body { color: #172435; font: 9pt/1.28 Arial, sans-serif; margin: 0; }
+      header { border-bottom: 1pt solid #455a73; padding-bottom: 2mm; margin-bottom: 3mm; }
+      h1 { font-size: 16pt; margin: 0 0 1mm; }
+      p { margin: 0 0 1mm; overflow-wrap: anywhere; }
+      table { table-layout: fixed; border-collapse: collapse; width: 100%; }
+      table + table { margin-top: 2mm; }
+      thead { display: table-header-group; break-inside: avoid; page-break-inside: avoid; }
+      tr { break-inside: avoid; page-break-inside: avoid; }
+      th, td { padding: 1.2mm 1.35mm; border: .5pt solid #aeb8c5; }
+      thead th { background: #e3ecf6; text-align: center; }
+      thead th:first-child, .subject th { text-align: left; }
+      .subject, .subject th { break-after: avoid; page-break-after: avoid; }
+      .subject th { border-top: 1.2pt solid #455a73; background: #f0f3f6; }
+      td:first-child { overflow-wrap: anywhere; }
+      td:not(:first-child) { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+      td:last-child { font-weight: 700; }
+      footer { margin-top: 3mm; break-inside: avoid; }
+      .teacher-note { white-space: pre-wrap; }
+      @media screen {
+        body { padding: 12px; max-width: 850px; margin: auto; }
+        .table-frame { overflow-x: auto; }
+        table { min-width: 480px; }
+      }
+      @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+    `;
+    doc.head.append(style);
+    const header=doc.createElement('header');
+    const heading=doc.createElement('h1');
+    heading.textContent='Kazanım geri bildirimi';
+    const scopeLine=doc.createElement('p');
+    scopeLine.textContent=examName + ' · ' + recipient;
+    const summary=doc.createElement('p');
+    summary.textContent=`%${limit} altı · ${gaps.length} öncelikli / ${topics.length} ölçülen kazanım`;
+    header.append(heading,scopeLine,summary);
+    doc.body.append(header);
+
+    if(gaps.length){
+      const groups=new Map<SubjectKey,typeof gaps>();
+      for(const topic of gaps){
+        const group=groups.get(topic.subject);
+        if(group) group.push(topic); else groups.set(topic.subject,[topic]);
+      }
+      const frame=doc.createElement('div');
+      frame.className='table-frame';
+      for(const [subject,group] of groups){
+        const table=doc.createElement('table');
+        const widths=doc.createElement('colgroup');
+        for(const width of [57,13,10,8,12]){
+          const col=doc.createElement('col');
+          col.style.width=width+'%'; widths.append(col);
+        }
+        table.append(widths);
+        const heading=table.createTHead();
+        const titleRow=heading.insertRow();
+        titleRow.className='subject';
+        const title=doc.createElement('th');
+        title.colSpan=5;
+        title.textContent=subjectLabel(subject) + ' · ' + group.length + ' kazanım';
+        titleRow.append(title);
+        const head=heading.insertRow();
+        for(const label of ['Kazanım','Doğru / Toplam','Yanlış','Boş','Başarı']){
+          const th=doc.createElement('th');
+          th.scope='col'; th.textContent=label; head.append(th);
+        }
+        const body=table.createTBody();
+        for(const topic of group){
+          const row=body.insertRow();
+          for(const text of [topic.text, topic.correct+'/'+topic.total, String(topic.wrong), String(topic.blank), '%'+format(topic.pct)]){
+            row.insertCell().textContent=text;
+          }
+        }
+        frame.append(table);
+      }
+      doc.body.append(frame);
+    }else{
+      const empty=doc.createElement('p');
+      empty.textContent='Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.';
+      doc.body.append(empty);
+    }
+    const footer=doc.createElement('footer');
+    if(note.trim()){
+      const teacherNote=doc.createElement('p');
+      teacherNote.className='teacher-note';
+      teacherNote.textContent='Öğretmen notu: '+note.trim();
+      footer.append(teacherNote);
+    }
+    const explanation=doc.createElement('p');
+    explanation.textContent='Ölçülmeyen kazanımlar bu rapora dahil değildir.';
+    footer.append(explanation);
+    doc.body.append(footer);
+    win.focus();
+    win.requestAnimationFrame(()=>{if(!win.closed)win.print();});
   }
   function download(){
     const url=URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}));
