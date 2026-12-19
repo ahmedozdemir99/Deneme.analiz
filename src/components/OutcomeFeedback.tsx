@@ -13,15 +13,26 @@ const advice=(p:number,blank:number)=>p<50
 export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel, singleStudentId}:{
   rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;
 }) {
-  const [student,setStudent]=useState('');
+  const [choice,setChoice]=useState('');
   const [limit,setLimit]=useState(70);
-  const [note,setNote]=useState('');
+  const [draft,setDraft]=useState({recipientKey:'',text:''});
   const [status,setStatus]=useState('');
   const [focus,setFocus]=useState('');
   const eligible=useMemo(()=>[...new Map(rows.filter(r=>r.outcomes.some(valid)).map(r=>[r.id,r])).values()].sort((a,b)=>a.name.localeCompare(b.name,'tr')),[rows]);
-  const selected=eligible.find(r=>r.id===(singleStudentId??student));
-  const measured=selected?rows.filter(r=>r.id===selected.id):rows;
-  const through = (selected?history.filter(r=>r.id===selected.id):history);
+  const sections=useMemo(()=>[...new Set(rows.map(row=>row.classroom).filter(Boolean))]
+    .sort((a,b)=>a.localeCompare(b,'tr',{numeric:true})),[rows]);
+  const studentId=singleStudentId ?? (choice.startsWith('student:') ? choice.slice(8) : undefined);
+  const selected=eligible.find(row=>row.id===studentId);
+  const section=studentId===undefined && choice.startsWith('section:')
+    ? sections.find(name=>name===choice.slice(8)) : undefined;
+  const selectedId=singleStudentId ?? selected?.id;
+  const effectiveChoice=section ? 'section:'+section : selected ? 'student:'+selected.id : '';
+  const recipientKey=JSON.stringify([scope,effectiveChoice,selectedId??null]);
+  const note=draft.recipientKey===recipientKey?draft.text:'';
+  const measured=useMemo(()=>selectedId!==undefined?rows.filter(row=>row.id===selectedId)
+    :section?rows.filter(row=>row.classroom===section):rows,[rows,section,selectedId]);
+  const through=useMemo(()=>selectedId!==undefined?history.filter(row=>row.id===selectedId)
+    :section?history.filter(row=>row.classroom===section):history,[history,section,selectedId]);
   const topics=useMemo(()=>{
     const items=new Map<string,{key:string;subject:SubjectKey;text:string;total:number;correct:number;wrong:number;blank:number}>();
     for(const r of measured) for(const k of r.outcomes.filter(valid)){
@@ -32,11 +43,20 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
     return [...items.values()].map(t=>({...t,pct:100*t.correct/t.total})).sort((a,b)=>a.pct-b.pct||b.total-a.total);
   },[measured]);
   const gaps=topics.filter(t=>t.pct<limit);
-  const recipient=selected?`${selected.name} · ${selected.classroom}`:scope;
+  const recipient=selected?`${selected.name} · ${selected.classroom}`:section?`${section} şubesi`:scope;
+  // Gaps are already sorted from lowest success; keep the first priority for each lesson.
+  const seenSubjects=new Set<SubjectKey>();
+  const lessonPriorities=section?gaps.filter(item=>{
+    if(seenSubjects.has(item.subject))return false;
+    seenSubjects.add(item.subject);
+    return true;
+  }):[];
+  const classInstruction='Öncelikli kazanımı bir örnek üzerinden yeniden anlatın, ardından kısa bir kontrol sorusuyla pekiştirin.';
   const report=[
     'Kazanım geri bildirimi', examName + ' · ' + recipient,
     `Öncelikli tekrar (%${limit} altı):`,
-    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${t.correct}/${t.total} doğru (%${format(t.pct)}), ${t.wrong} yanlış, ${t.blank} boş. ${advice(t.pct,t.blank)}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
+    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${t.correct}/${t.total} doğru (%${format(t.pct)}), ${t.wrong} yanlış, ${t.blank} boş.${section ? '' : ' '+advice(t.pct,t.blank)}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
+    ...(lessonPriorities.length?['','Şube için tekrar önerisi: '+classInstruction]:[]),
     ...(note.trim()?['', 'Öğretmen notu: '+note.trim()]:[]),
     'Ölçülmeyen kazanımlar bu rapora dahil değildir.',
   ].join('\n');
@@ -141,6 +161,11 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
       doc.body.append(empty);
     }
     const footer=doc.createElement('footer');
+    if(lessonPriorities.length){
+      const guidance=doc.createElement('p');
+      guidance.textContent='Şube için tekrar önerisi: '+classInstruction;
+      footer.append(guidance);
+    }
     if(note.trim()){
       const teacherNote=doc.createElement('p');
       teacherNote.className='teacher-note';
@@ -161,14 +186,35 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
   return <section aria-label="Kazanım geri bildirimi" className="min-w-0 space-y-3 rounded-xl border border-blue-200 bg-white p-3 [overflow-wrap:anywhere]">
     <h3 className="font-bold text-slate-900">Kazanım Geri Bildirimi</h3>
     <div className="grid gap-2 sm:grid-cols-2">
-      {!singleStudentId&&<label className="text-sm font-semibold">Kime?<select className={outcomeField} value={student} onChange={e=>{setStudent(e.target.value);setNote('');setStatus('');}}>
-        <option value="">{scope} özeti</option>{eligible.map(r=><option key={r.id} value={r.id}>{r.name} · {r.classroom}</option>)}
-      </select></label>}
+      {!singleStudentId&&<label className="text-sm font-semibold">Kime?
+        <select className={outcomeField} value={effectiveChoice} onChange={e=>{
+          setChoice(e.target.value);setDraft({recipientKey:'',text:''});setFocus('');setStatus('');
+        }}>
+          <option value="">{scope} özeti</option>
+          {sections.length>0&&<optgroup label="Şubeler">{sections.map(name=>
+            <option key={name} value={`section:${name}`}>{name} şubesi</option>
+          )}</optgroup>}
+          {eligible.length>0&&<optgroup label="Öğrenciler">{eligible.map(row=>
+            <option key={row.id} value={`student:${row.id}`}>{row.name} · {row.classroom}</option>
+          )}</optgroup>}
+        </select>
+      </label>}
       <label className="text-sm font-semibold">Tekrar eşiği<select className={outcomeField} value={limit} onChange={e=>setLimit(Number(e.target.value))}>{[50,60,70,80,90].map(x=><option key={x} value={x}>%{x} altı</option>)}</select></label>
     </div>
     {!topics.length?<p className="text-sm text-slate-600">Bu kapsamda soru bazında ölçülmüş kazanım bulunmuyor. Ölçülmeyen kazanımlar eksik sayılmaz.</p>:<>
       <p className="text-sm text-slate-700">{gaps.length} öncelikli kazanım · {topics.length} ölçülen kazanım. Şube özetinde öğrenci adı listelenmez.</p>
-      <label className="block text-sm font-semibold">Öğretmen notu (isteğe bağlı)<textarea className={outcomeField} value={note} onChange={e=>setNote(e.target.value)} maxLength={1200} rows={2}/></label>
+      {section&&<p className="text-sm font-semibold text-blue-900">{section} şubesi · {examName}</p>}
+      {lessonPriorities.length>0&&<details className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-sm">
+        <summary className="cursor-pointer font-semibold text-blue-900">Ders ders ilk tekrar öncelikleri</summary>
+        <ul className="mt-2 space-y-2">
+          {lessonPriorities.map(item=><li key={item.key}>
+            <strong>{subjectLabel(item.subject)} · %{format(item.pct)}</strong>
+            <span className="block text-slate-700">{item.text}</span>
+          </li>)}
+        </ul>
+        <p className="mt-2 text-slate-700">{classInstruction}</p>
+      </details>}
+      <label className="block text-sm font-semibold">Öğretmen notu (isteğe bağlı)<textarea className={outcomeField} value={note} onChange={e=>setDraft({recipientKey,text:e.target.value})} maxLength={1200} rows={2}/></label>
       <details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer text-sm font-semibold">Geri bildirimi önizle</summary><p className="mt-2 whitespace-pre-wrap text-sm">{report}</p></details>
       <div className="grid grid-cols-3 items-stretch gap-2" role="group" aria-label="Geri bildirim işlemleri">
         <button type="button" className={button} onClick={async()=>{try{await navigator.clipboard.writeText(report);setStatus('Geri bildirim kopyalandı.');}catch{setStatus('Kopyalanamadı. Metni indirebilirsiniz.');}}}>Metni kopyala</button>
