@@ -189,11 +189,11 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                       </td>
                       <td className="px-3 py-2.5 text-slate-800 [overflow-wrap:anywhere] sm:px-4">{k.text}</td>
                       <td className="px-1.5 py-2.5 text-center sm:px-2">
-                        <div className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
-                          <span className="inline-flex min-w-11 justify-center rounded-md bg-blue-50 px-1.5 py-1 text-[11px] font-bold leading-none text-blue-900 ring-1 ring-inset ring-blue-200">
+                        <div className="inline-grid grid-cols-[repeat(2,3rem)] items-center gap-1 whitespace-nowrap tabular-nums">
+                          <span className="inline-flex h-5 w-full items-center justify-center rounded-md bg-blue-50 px-1.5 py-1 text-[11px] font-bold leading-none text-blue-900 ring-1 ring-inset ring-blue-200">
                             {successBadgePercent.format(k.correctStudentCount / participantCount)}
                           </span>
-                          <span className="inline-flex min-w-11 justify-center rounded-md bg-violet-50 px-1.5 py-1 text-[11px] font-bold leading-none text-violet-900 ring-1 ring-inset ring-violet-200">{k.correctStudentCount}/{participantCount}</span>
+                          <span className="inline-flex h-5 w-full items-center justify-center rounded-md bg-violet-50 px-1.5 py-1 text-[11px] font-bold leading-none text-violet-900 ring-1 ring-inset ring-violet-200">{k.correctStudentCount}/{participantCount}</span>
                         </div>
                       </td>
                     </tr>
