@@ -4,7 +4,9 @@ import { outcomeKey } from '../utils/outcomeFollowup';
 
 export type FeedbackRow={id:string; name:string; classroom:string; outcomes:KazanimResult[]; date?:string; examName?:string};
 export const outcomeField='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
+const recipientRow='grid min-w-0 grid-cols-[minmax(0,1fr)_min(43%,9rem)] items-center gap-2 p-2';
 const button='inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-1.5 py-2 text-center text-xs leading-tight font-semibold text-blue-900 wrap-break-word hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50 sm:px-3 sm:text-sm';
+const recipientReportButton=button+' w-full';
 const format = (n:number) => new Intl.NumberFormat('tr-TR',{maximumFractionDigits:1}).format(n);
 const valid=(k:KazanimResult)=>k.soru>0 && k.dogru>=0 && k.yanlis>=0 && k.bos>=0 && k.dogru+k.yanlis+k.bos===k.soru;
 const advice=(p:number,blank:number)=>p<50
@@ -240,9 +242,9 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     </div>
     {!singleStudentId&&<div id={pickerId} hidden={!pickerOpen} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
       {pickerOpen&&<>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h4 className="font-semibold text-slate-900">{gradeLabel}</h4>
-          <button type="button" className={button} aria-pressed={!effectiveChoice} onClick={()=>chooseRecipient('')}>
+        <div className={recipientRow+' rounded-lg border border-transparent'}>
+          <h4 className="min-w-0 px-1 font-semibold text-slate-900">{gradeLabel}</h4>
+          <button type="button" className={recipientReportButton} aria-pressed={!effectiveChoice} onClick={()=>chooseRecipient('')}>
             {scope} özeti
           </button>
         </div>
@@ -252,16 +254,16 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
           const students=eligible.filter(row=>(row.classroom || '')===name);
           const groupName=name?`${name} şubesi`:'Şubesi belirtilmemiş';
           return <div key={name} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-            <div className="flex min-w-0 items-stretch gap-2 p-2">
+            <div className={recipientRow}>
               <button type="button" aria-expanded={expanded} aria-controls={sectionId}
                 aria-label={groupName+' öğrencileri'}
                 onClick={()=>setExpandedSection(expanded?null:name)}
-                className="inline-flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded px-1 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50">
+                className={'inline-flex min-h-11 min-w-0 items-center gap-2 rounded px-1 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50'+(name?'':' col-span-2')}>
                 <span aria-hidden="true">{expanded?'▾':'▸'}</span>
                 <span className="min-w-0 break-words">{groupName}</span>
                 <span className="sr-only"> · {students.length} öğrenci</span>
               </button>
-              {name&&<button type="button" className={button+' shrink-0'}
+              {name&&<button type="button" className={recipientReportButton}
                 aria-label={groupName+' raporu'} aria-pressed={section===name}
                 onClick={()=>chooseRecipient('section:'+name)}>Şube raporu</button>}
             </div>
