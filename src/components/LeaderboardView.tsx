@@ -46,25 +46,26 @@ import { VIVID_PALETTE } from './ChartTypeSelector';
 
 function RankingScoreBar({ x, y, width, height, value, fill, background, payload }: BarShapeProps) {
   const score = formatTrNumber(Array.isArray(value) ? value[1] : value, 2);
-  const labelWidth = score.length * 7 + 10;
-  const inside = Math.abs(width) >= labelWidth;
+  const labelWidth = score.length * 6.5;
+  const columnWidth = 48;
   const left = background?.x ?? 0;
-  const right = left + (background?.width ?? labelWidth);
-  // Keep zero and very short bars true to scale; their values stay beside the bar, without a popup.
+  const right = left + (background?.width ?? columnWidth);
+  // Every bar shares the same zero coordinate. Reserve a single right-aligned label column
+  // near it, even for zero or very short values whose bars cannot contain the label.
+  const labelX = right - x >= columnWidth ? x + columnWidth - 4
+    : Math.min(right - 4, Math.max(left + columnWidth - 4, x - 4));
   const start = Math.min(x, x + width);
   const end = Math.max(x, x + width);
-  const spaceRight = right - end;
-  const spaceLeft = start - left;
-  const labelX = inside ? (start + end) / 2 : spaceRight >= labelWidth ? end + labelWidth / 2
-    : spaceLeft >= labelWidth ? start - labelWidth / 2 : (left + right) / 2;
+  const inside = labelX - labelWidth >= start + 3 && labelX <= end - 4;
   return (
     <g role="img" aria-label={`${payload.fullName} (${payload.sinif}): ${score}`}>
       {width !== 0 && (
         <Rectangle x={x} y={y} width={width} height={height} fill={fill}
           radius={width < 0 ? [6, 0, 0, 6] : [0, 6, 6, 0]} />
       )}
-      <text className="ranking-bar-value" x={labelX} y={y + height / 2} textAnchor="middle"
+      <text className="ranking-bar-value" x={labelX} y={y + height / 2} textAnchor="end"
         dominantBaseline="central" fontSize={11} fontWeight={700} pointerEvents="none"
+        style={{ fontVariantNumeric: 'tabular-nums' }}
         fill={inside ? '#ffffff' : '#0f172a'} stroke={inside ? '#0f172a' : '#ffffff'}
         strokeWidth={inside ? 1.75 : 2.5} strokeLinejoin="round" paintOrder="stroke">
         {score}
