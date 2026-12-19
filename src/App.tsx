@@ -32,6 +32,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { CloudBackupControl } from './components/CloudBackupControl';
 import { useCloudBackup } from './hooks/useCloudBackup';
 import { useViewPreference } from './hooks/useViewPreference';
+import type { LowerGradeMenu } from './standalone/LowerGradesView';
 import { CloudRestoreConfirmation } from './components/CloudRestoreConfirmation';
 import { administratorEmail, readDenemeAccess, watchDenemeProfileRole } from './studentAccess';
 
@@ -78,6 +79,10 @@ function OpeningWorkspace() {
 type AccountAccess = Awaited<ReturnType<typeof readDenemeAccess>> | { role: 'error'; message: string };
 const navTabs = ['students', 'leaderboard', 'overview', 'archive', 'weaknesses', 'branch', 'approvals'] as const;
 type NavTab = typeof navTabs[number];
+const lowerModes = ['cards', 'rank', 'overview', 'archive', 'branch', 'weakness'] as const satisfies readonly LowerGradeMenu[];
+const lowerModeByNav: Record<Exclude<NavTab, 'approvals'>, LowerGradeMenu> = {
+  students: 'cards', leaderboard: 'rank', overview: 'overview', archive: 'archive', branch: 'branch', weaknesses: 'weakness',
+};
 const gradeViews = { '5': 5, '6': 6, '7': 7, '8': 8 } as const;
 const gradeChoices = ['5', '6', '7', '8'] as const;
 
@@ -90,6 +95,11 @@ export default function App() {
   const grade = gradeViews[gradeView];
   const [gradeMenuOpen, setGradeMenuOpen] = useState(false);
   const [requestedTab, setActiveTab] = useViewPreference('main-menu', navTabs, 'students');
+  const lower5 = useViewPreference('grade-5-menu', lowerModes, 'cards');
+  const lower6 = useViewPreference('grade-6-menu', lowerModes, 'cards');
+  const lower7 = useViewPreference('grade-7-menu', lowerModes, 'cards');
+  const [lowerMode, setLowerMode] = grade === 5 ? lower5 : grade === 6 ? lower6 : lower7;
+  const [lowerStudentId, setLowerStudentId] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [upload, setUpload] = useState({ loaded: false, open: false });
   const setIsUploadOpen = useCallback((open: boolean) => setUpload(previous => ({ loaded: previous.loaded || open, open })), []);
@@ -287,6 +297,7 @@ export default function App() {
     setGradeMenuOpen(false);
     setIsUploadOpen(false);
     setSelectedStudentId(null);
+    setLowerStudentId(null);
     setActiveTab('students');
   };
 
@@ -319,7 +330,8 @@ export default function App() {
     { id: 'branch', label: 'Branş Analizi', icon: <GraduationCap className="h-4 w-4" /> },
     { id: 'weaknesses', label: 'Eksik Analizi', icon: <AlertCircle className="h-4 w-4" /> },
   ];
-  if (canManageAccounts) {
+  const showApprovals = grade === 8 && canManageAccounts;
+  if (showApprovals) {
     navItems.push({ id: 'approvals', label: 'Öğretmen Onayları', icon: <ShieldCheck className="h-4 w-4" /> });
   }
 
@@ -446,16 +458,21 @@ export default function App() {
         </div>
 
         {/* Navigation gets its own row, even on desktop. */}
-        {grade === 8 && <nav aria-label="Ana menü" className={`mx-auto grid max-w-7xl grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 lg:px-8 ${canManageAccounts ? 'sm:grid-cols-4 lg:grid-cols-7' : 'sm:grid-cols-6'}`}>
+        <nav aria-label="Ana menü" className={`no-print mx-auto grid max-w-7xl auto-rows-fr grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 lg:px-8 ${showApprovals ? 'sm:grid-cols-6 lg:grid-cols-7' : 'sm:grid-cols-6'}`}>
           {navItems.map((item) => {
-            const isActive = activeTab === item.id;
+            const isActive = grade === 8 ? activeTab === item.id : item.id !== 'approvals' && lowerMode === lowerModeByNav[item.id];
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  setActiveTab(item.id);
-                  if (item.id !== 'students') setSelectedStudentId(null);
+                  if (grade === 8) {
+                    setActiveTab(item.id);
+                    if (item.id !== 'students') setSelectedStudentId(null);
+                  } else if (item.id !== 'approvals') {
+                    setLowerMode(lowerModeByNav[item.id]);
+                    setLowerStudentId(null);
+                  }
                 }}
                 onPointerEnter={item.id === 'weaknesses' ? warmSchoolWeakness : undefined}
                 onFocus={item.id === 'weaknesses' ? warmSchoolWeakness : undefined}
@@ -471,7 +488,7 @@ export default function App() {
               </button>
             );
           })}
-        </nav>}
+        </nav>
       </header>
 
       {/* Main Content Container */}
@@ -500,7 +517,8 @@ export default function App() {
         <React.Suspense fallback={<ScreenLoading />}>
         {grade !== 8 ? (
           <>
-            <LowerGradesView key={grade} grade={grade} archive={scopedGrade(archive, grade)} cloud={cloud} onChange={saveLowerGrade} uploadOpen={upload.open} onOpenUpload={() => setIsUploadOpen(true)} onCloseUpload={() => setIsUploadOpen(false)} />
+            <LowerGradesView key={grade} grade={grade} mode={lowerMode} setMode={setLowerMode} studentId={lowerStudentId} setStudentId={setLowerStudentId}
+              archive={scopedGrade(archive, grade)} cloud={cloud} onChange={saveLowerGrade} uploadOpen={upload.open} onOpenUpload={() => setIsUploadOpen(true)} onCloseUpload={() => setIsUploadOpen(false)} />
             <button type="button" className="no-print mt-4 min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800"
               onClick={() => { changeGrade(8); setActiveTab('archive'); }}>Tüm sınıfların yedekleri</button>
           </>

@@ -1,8 +1,6 @@
 import { applyGeneralOutcomeRows } from '../utils/outcomeFollowup';
 import { lazy, useMemo, useState } from 'react';
-import { useViewPreference } from '../hooks/useViewPreference';
-import { AlertCircle, BarChart3, FolderArchive, GraduationCap, Trophy, Users } from 'lucide-react';
-import { SchoolWeaknessView as Weakness, warmSchoolWeakness } from '../components/lazySchoolWeakness';
+import { SchoolWeaknessView as Weakness } from '../components/lazySchoolWeakness';
 import { StudentCardsView } from '../components/StudentCardsView';
 import type { UseCloudBackupResult } from '../hooks/useCloudBackup';
 import type { ExamArchiveState, LowerGrade, LowerGradeArchive, ParsedExamBundle, StudentExamRecord } from '../types/exam';
@@ -19,19 +17,15 @@ const Archive = lazy(() => import('../components/ExamArchiveView').then(m => ({d
 const Leaderboard = lazy(() => import('../components/LeaderboardView').then(m => ({default: m.LeaderboardView})));
 const Upload = lazy(() => import('../components/UploadModal').then(m => ({default: m.UploadModal})));
 
-const tabs = [
-  { id: 'cards', text: 'Öğrenci Kartları', Icon: Users },
-  { id: 'rank', text: 'Sıralama', Icon: Trophy },
-  { id: 'overview', text: 'Genel Bakış', Icon: BarChart3 },
-  { id: 'archive', text: 'Deneme Arşivi', Icon: FolderArchive },
-  { id: 'branch', text: 'Branş Analizi', Icon: GraduationCap },
-  { id: 'weakness', text: 'Eksik Analizi', Icon: AlertCircle },
-] as const;
 const noBranches: BranchExam[] = [];
+export type LowerGradeMenu = 'cards' | 'rank' | 'overview' | 'archive' | 'branch' | 'weakness';
 
-const tabIds = tabs.map(tab => tab.id);
 type Props = {
   grade: LowerGrade;
+  mode: LowerGradeMenu;
+  setMode: (mode: LowerGradeMenu) => void;
+  studentId: string | null;
+  setStudentId: (id: string | null) => void;
   archive: LowerGradeArchive;
   cloud: UseCloudBackupResult;
   onChange: (archive: LowerGradeArchive) => boolean;
@@ -40,10 +34,8 @@ type Props = {
   onCloseUpload: () => void;
 };
 
-export function LowerGradesView({ grade, archive, cloud, onChange, uploadOpen, onOpenUpload, onCloseUpload }: Props) {
-  const [mode, setMode] = useViewPreference(`grade-${grade}-menu`, tabIds, 'cards');
+export function LowerGradesView({ grade, mode, setMode, studentId, setStudentId, archive, cloud, onChange, uploadOpen, onOpenUpload, onCloseUpload }: Props) {
   const [examId, setExamId] = useState('');
-  const [studentId, setStudentId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const analysis = useMemo(() => buildAnalysisState(archive, grade), [archive, grade]);
   const nextExamOrder = useMemo(() => 1 + Math.max(0, ...archive.exams.map(e => e.examOrder)), [archive.exams]);
@@ -119,13 +111,6 @@ export function LowerGradesView({ grade, archive, cloud, onChange, uploadOpen, o
     </header>
     {message && <p role={message.error ? 'alert' : 'status'} className={'no-print rounded-xl border px-4 py-3 text-sm ' + (message.error
       ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-blue-200 bg-blue-50 text-blue-950')}>{message.text}</p>}
-    <nav className="no-print grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-label="Ara sınıf bölümleri">
-      {tabs.map(({ id, text, Icon }) => <button key={id} type="button" aria-pressed={mode === id}
-        className={'deneme-button inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-sm font-semibold transition-colors ' + (mode === id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-blue-50')}
-        onPointerEnter={id === 'weakness' ? warmSchoolWeakness : undefined}
-        onFocus={id === 'weakness' ? warmSchoolWeakness : undefined}
-        onClick={() => { setMode(id); setStudentId(null); }}><Icon aria-hidden="true" className="size-4" />{text}</button>)}
-    </nav>
     {mode === 'cards' && (selectedStudent
       ? <Detail key={selectedStudent.id} lowerGrade={grade} student={selectedStudent} nextExamOrder={nextExamOrder}
           onBack={() => setStudentId(null)} onOpenUpload={onOpenUpload} onAddManualExam={addManual} />
