@@ -31,7 +31,7 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
   const inScope = useMemo(()=>state.students.filter(s=>classroom==='ALL'||s.sinif===classroom),[state.students,classroom]);
   const history = useMemo(()=>{
     const canonicalBySubject=new Map<SubjectKey,Map<string,string>>();
-    return inScope.flatMap(s=>s.exams.map(r=>({ id:s.id,name:s.name,classroom:s.sinif,date:r.examDate,examName:r.examName,examId:r.examId,
+    return state.students.flatMap(s=>s.exams.map(r=>({ id:s.id,name:s.name,classroom:s.sinif,date:r.examDate,examName:r.examName,examId:r.examId,
       outcomes:r.kazanimlar.filter(k=>subject==='ALL'||k.subject===subject).map(k=>{
         if(!canonicalBySubject.has(k.subject)) canonicalBySubject.set(k.subject,new Map());
         const cache=canonicalBySubject.get(k.subject)!;
@@ -43,7 +43,7 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
         return text===k.text?k:{...k,text};
       })
     })));
-  },[inScope,subject,grade,catalogBySubject]);
+  },[state.students,subject,grade,catalogBySubject]);
   const rows=useMemo(()=>exam?history.filter(h=>h.examId===exam.id):history,[exam,history]);
   const expected = inScope.flatMap(s=>s.exams.filter(e=>e.examId===examId).map(e=>e.subjects[manualSubject]))
     .filter(s=>s.soru>0 && s.reported!==false);
@@ -101,6 +101,7 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
         {message&&<p role={message.error?'alert':'status'} className={message.error?'text-sm text-red-700':'text-sm text-emerald-700'}>{message.text}</p>}
       </div>}
     </details>}
-    <OutcomeFeedback rows={rows} history={history} scope={classroom==='ALL'?`${grade}. sınıf`:`${classroom} şubesi`} examName={exam?.name??'Tüm genel denemeler'} subjectLabel={s=>subjectMap[s].label}/>
+    <OutcomeFeedback key={classroom} rows={rows} history={history} scope={`${grade}. sınıf`}
+      initialSection={classroom==='ALL'?undefined:classroom} examName={exam?.name??'Tüm genel denemeler'} subjectLabel={s=>subjectMap[s].label}/>
   </div>;
 }

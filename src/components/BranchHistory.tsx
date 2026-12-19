@@ -1,7 +1,7 @@
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
 import { useMemo, useState } from 'react';
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { CartesianGrid, LabelList, Line, LineChart, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { type SubjectKey } from '../types/exam';
 import { formatTrNumber } from '../utils/analytics';
 import { branchHistoryChange, branchHistoryStudents, branchStudentHistory, branchSubjectAverages, type BranchExam } from '../utils/branchHistory';
@@ -82,28 +82,22 @@ export function BranchHistory({ exams, filter, onFilterChange, lowerGrade }: {
           </label>}
         </div>
         {active ? <>
-          <div className="h-52 w-full min-w-0 overflow-hidden sm:h-60" aria-label={`${subjectName} net gelişimi çizgi grafiği`}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={history} margin={{ top: 12, right: 16, bottom: 8, left: 0 }} accessibilityLayer>
-                <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
-                <XAxis dataKey="id" tickFormatter={(id) => dateLabel(byId.get(id)?.date ?? '')} minTickGap={18} tick={{ fontSize: 11 }} />
-                <YAxis width={40} domain={['auto', 'auto']} tick={{ fontSize: 11 }} />
-                <Tooltip
-                  allowEscapeViewBox={{ x: false, y: false }}
-                  contentStyle={{
-                    maxWidth: 'min(15rem, calc(100vw - 6rem))',
-                    whiteSpace: 'normal',
-                    overflowWrap: 'anywhere',
-                    fontSize: 12,
-                  }}
-                  labelStyle={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
-                  labelFormatter={(id) => { const point = byId.get(String(id)); return point ? `${dateLabel(point.date)} · ${point.name}` : ''; }}
-                  formatter={(value) => [netLabel(typeof value === 'number' ? value : null), 'Net']}
-                />
-                <ReferenceLine x={active.id} stroke="#94a3b8" strokeDasharray="4 4" />
-                <Line type="linear" dataKey="net" stroke="#1d4ed8" strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} isAnimationActive={false} />
-              </LineChart>
-            </ResponsiveContainer>
+          <div className="w-full min-w-0 overflow-x-auto" role="region" aria-label={`${subjectName} net gelişimi çizgi grafiği`}>
+            <div className="h-52 w-full sm:h-60" style={{ minWidth: history.length > 3 ? history.length * 54 + 58 : undefined }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={history} margin={{ top: 30, right: 23, bottom: 8, left: 0 }} accessibilityLayer>
+                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
+                  <XAxis dataKey="id" tickFormatter={(id) => dateLabel(byId.get(id)?.date ?? '')} minTickGap={18} tick={{ fontSize: 11 }} />
+                  <YAxis width={40} domain={['auto', 'auto']} tick={{ fontSize: 11 }} />
+                  <ReferenceLine x={active.id} stroke="#94a3b8" strokeDasharray="4 4" />
+                  <Line type="linear" dataKey="net" stroke="#1d4ed8" strokeWidth={2.5} dot={{ r: 4 }} activeDot={false} isAnimationActive={false}>
+                    <LabelList dataKey="net" position="top" offset={15} className="branch-history-net"
+                      formatter={value=>typeof value==='number'?netLabel(value):''}
+                      fontSize={11} fontWeight={700} fill="#172435" stroke="#ffffff" strokeWidth={3} paintOrder="stroke" />
+                  </Line>
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           </div>
           <label className="block w-full min-w-0 max-w-lg text-sm font-semibold">Grafikteki deneme
             <select className={field} value={active.id} onChange={(event) => setSelectedPoint(event.target.value)}>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { KazanimResult, SubjectKey } from '../types/exam';
 import { outcomeKey } from '../utils/outcomeFollowup';
 
@@ -10,17 +10,32 @@ const valid=(k:KazanimResult)=>k.soru>0 && k.dogru>=0 && k.yanlis>=0 && k.bos>=0
 const advice=(p:number,blank:number)=>p<50
   ? (blank>0 ? 'Örnek bir soruyu adım adım çöz, ardından boş bıraktığın soruya dön.' : 'Kuralı bir örnek üzerinden tekrar et, sonra iki benzer soru çöz.')
   : 'Yanlışını incele ve bir sonraki derste kısa bir tekrar testiyle kontrol et.';
-export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel, singleStudentId}:{
-  rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;
+const emptyHistory:FeedbackRow[]=[];
+export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, subjectLabel, singleStudentId, initialSection}:{
+  rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;initialSection?:string;
 }) {
-  const [choice,setChoice]=useState('');
+  const [choice,setChoice]=useState(()=>initialSection?'section:'+initialSection:'');
+  const [pickerOpen,setPickerOpen]=useState(false);
+  const [expandedSection,setExpandedSection]=useState<string|null>(null);
+  const pickerId=useId();
+  const pickerButton=useRef<HTMLButtonElement>(null);
   const [limit,setLimit]=useState(70);
   const [draft,setDraft]=useState({recipientKey:'',text:''});
   const [status,setStatus]=useState('');
   const [focus,setFocus]=useState('');
-  const eligible=useMemo(()=>[...new Map(rows.filter(r=>r.outcomes.some(valid)).map(r=>[r.id,r])).values()].sort((a,b)=>a.name.localeCompare(b.name,'tr')),[rows]);
-  const sections=useMemo(()=>[...new Set(rows.map(row=>row.classroom).filter(Boolean))]
-    .sort((a,b)=>a.localeCompare(b,'tr',{numeric:true})),[rows]);
+  const eligible=useMemo(()=>{
+    const students=new Map<string,FeedbackRow>();
+    for(const row of history) students.set(row.id,row);
+    for(const row of rows) students.set(row.id,row);
+    return [...students.values()].sort((a,b)=>a.name.localeCompare(b.name,'tr'));
+  },[rows,history]);
+  const sections=useMemo(()=>{
+    const names=new Set(eligible.map(row=>row.classroom || ''));
+    if(initialSection)names.add(initialSection);
+    return [...names].sort((a,b)=>a.localeCompare(b,'tr',{numeric:true}));
+  },[eligible,initialSection]);
+  const gradeLabels=new Set(sections.map(name=>/^([5-8])(?!\d)/.exec(name)?.[1]).filter(Boolean));
+  const gradeLabel=gradeLabels.size===1?`${[...gradeLabels][0]}. sınıf`:scope;
   const studentId=singleStudentId ?? (choice.startsWith('student:') ? choice.slice(8) : undefined);
   const selected=eligible.find(row=>row.id===studentId);
   const section=studentId===undefined && choice.startsWith('section:')
@@ -46,7 +61,9 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
   const recipient=selected?`${selected.name} · ${selected.classroom}`:section?`${section} şubesi`:scope;
   // Gaps are already sorted from lowest success; keep the first priority for each lesson.
   const seenSubjects=new Set<SubjectKey>();
-  const lessonPriorities=section?gaps.filter(item=>{
+  const isGroupReport=selectedId===undefined;
+  const groupLabel=section?'Şube':'Sınıf düzeyi';
+  const lessonPriorities=isGroupReport?gaps.filter(item=>{
     if(seenSubjects.has(item.subject))return false;
     seenSubjects.add(item.subject);
     return true;
@@ -55,8 +72,8 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
   const report=[
     'Kazanım geri bildirimi', examName + ' · ' + recipient,
     `Öncelikli tekrar (%${limit} altı):`,
-    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${t.correct}/${t.total} doğru (%${format(t.pct)}), ${t.wrong} yanlış, ${t.blank} boş.${section ? '' : ' '+advice(t.pct,t.blank)}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
-    ...(lessonPriorities.length?['','Şube için tekrar önerisi: '+classInstruction]:[]),
+    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${t.correct}/${t.total} doğru (%${format(t.pct)}), ${t.wrong} yanlış, ${t.blank} boş.${isGroupReport ? '' : ' '+advice(t.pct,t.blank)}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
+    ...(lessonPriorities.length?['',groupLabel+' için tekrar önerisi: '+classInstruction]:[]),
     ...(note.trim()?['', 'Öğretmen notu: '+note.trim()]:[]),
     'Ölçülmeyen kazanımlar bu rapora dahil değildir.',
   ].join('\n');
@@ -163,7 +180,7 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
     const footer=doc.createElement('footer');
     if(lessonPriorities.length){
       const guidance=doc.createElement('p');
-      guidance.textContent='Şube için tekrar önerisi: '+classInstruction;
+      guidance.textContent=groupLabel+' için tekrar önerisi: '+classInstruction;
       footer.append(guidance);
     }
     if(note.trim()){
@@ -179,6 +196,29 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
     win.focus();
     win.requestAnimationFrame(()=>{if(!win.closed)win.print();});
   }
+  function chooseRecipient(value:string){
+    setChoice(value);
+    setDraft({recipientKey:'',text:''});
+    setFocus('');
+    setStatus('');
+    setPickerOpen(false);
+    pickerButton.current?.focus();
+  }
+  async function shareStudentFeedback(){
+    if(!selected)return;
+    const payload={title:'Kazanım geri bildirimi',text:report};
+    if(typeof navigator.share==='function' &&
+      (typeof navigator.canShare!=='function' || navigator.canShare(payload))){
+      try{await navigator.share(payload);return;}
+      catch(error){if(error instanceof DOMException && error.name==='AbortError')return;}
+    }
+    try{
+      await navigator.clipboard.writeText(report);
+      setStatus('Yalnızca seçili öğrencinin raporu kopyalandı. İstediğiniz mesaja yapıştırabilirsiniz.');
+    }catch{
+      setStatus('Paylaşım açılamadı. Metni indirebilir veya Yazdır / PDF ile kaydedebilirsiniz.');
+    }
+  }
   function download(){
     const url=URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='Kazanim_geri_bildirimi.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -186,21 +226,58 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
   return <section aria-label="Kazanım geri bildirimi" className="min-w-0 space-y-3 rounded-xl border border-blue-200 bg-white p-3 [overflow-wrap:anywhere]">
     <h3 className="font-bold text-slate-900">Kazanım Geri Bildirimi</h3>
     <div className="grid gap-2 sm:grid-cols-2">
-      {!singleStudentId&&<label className="text-sm font-semibold">Kime?
-        <select className={outcomeField} value={effectiveChoice} onChange={e=>{
-          setChoice(e.target.value);setDraft({recipientKey:'',text:''});setFocus('');setStatus('');
-        }}>
-          <option value="">{scope} özeti</option>
-          {sections.length>0&&<optgroup label="Şubeler">{sections.map(name=>
-            <option key={name} value={`section:${name}`}>{name} şubesi</option>
-          )}</optgroup>}
-          {eligible.length>0&&<optgroup label="Öğrenciler">{eligible.map(row=>
-            <option key={row.id} value={`student:${row.id}`}>{row.name} · {row.classroom}</option>
-          )}</optgroup>}
-        </select>
-      </label>}
+      {!singleStudentId&&<div className="min-w-0">
+        <span className="text-sm font-semibold">Kime?</span>
+        <button ref={pickerButton} type="button" aria-expanded={pickerOpen} aria-controls={pickerId}
+          aria-label={'Kime? '+(effectiveChoice?recipient:scope+' özeti')}
+          onClick={()=>setPickerOpen(open=>!open)}
+          className={outcomeField+' flex items-center justify-between gap-2 text-left font-semibold'}>
+          <span className="min-w-0 break-words">{effectiveChoice?recipient:scope+' özeti'}</span>
+          <span aria-hidden="true" className="shrink-0">{pickerOpen?'▴':'▾'}</span>
+        </button>
+      </div>}
       <label className="text-sm font-semibold">Tekrar eşiği<select className={outcomeField} value={limit} onChange={e=>setLimit(Number(e.target.value))}>{[50,60,70,80,90].map(x=><option key={x} value={x}>%{x} altı</option>)}</select></label>
     </div>
+    {!singleStudentId&&<div id={pickerId} hidden={!pickerOpen} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+      {pickerOpen&&<>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h4 className="font-semibold text-slate-900">{gradeLabel}</h4>
+          <button type="button" className={button} aria-pressed={!effectiveChoice} onClick={()=>chooseRecipient('')}>
+            {scope} özeti
+          </button>
+        </div>
+        {sections.map((name,index)=>{
+          const expanded=expandedSection===name;
+          const sectionId=`${pickerId}-section-${index}`;
+          const students=eligible.filter(row=>(row.classroom || '')===name);
+          const groupName=name?`${name} şubesi`:'Şubesi belirtilmemiş';
+          return <div key={name} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div className="flex min-w-0 items-stretch gap-2 p-2">
+              <button type="button" aria-expanded={expanded} aria-controls={sectionId}
+                aria-label={groupName+' öğrencileri'}
+                onClick={()=>setExpandedSection(expanded?null:name)}
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded px-1 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50">
+                <span aria-hidden="true">{expanded?'▾':'▸'}</span>
+                <span className="min-w-0 break-words">{groupName}</span>
+                <span className="sr-only"> · {students.length} öğrenci</span>
+              </button>
+              {name&&<button type="button" className={button+' shrink-0'}
+                aria-label={groupName+' raporu'} aria-pressed={section===name}
+                onClick={()=>chooseRecipient('section:'+name)}>Şube raporu</button>}
+            </div>
+            <div id={sectionId} hidden={!expanded} className="border-t border-slate-100 px-2 pb-1">
+              {expanded&&(students.length?<ul className="divide-y divide-slate-100">
+                {students.map(row=><li key={row.id}>
+                  <button type="button" aria-pressed={selected?.id===row.id}
+                    onClick={()=>chooseRecipient('student:'+row.id)}
+                    className="min-h-11 w-full rounded px-2 text-left text-sm font-medium text-blue-900 hover:bg-blue-50">{row.name}</button>
+                </li>)}
+              </ul>:<p className="p-2 text-sm text-slate-600">Bu şubede listelenecek öğrenci yok.</p>)}
+            </div>
+          </div>;
+        })}
+      </>}
+    </div>}
     {!topics.length?<p className="text-sm text-slate-600">Bu kapsamda soru bazında ölçülmüş kazanım bulunmuyor. Ölçülmeyen kazanımlar eksik sayılmaz.</p>:<>
       <p className="text-sm text-slate-700">{gaps.length} öncelikli kazanım · {topics.length} ölçülen kazanım. Şube özetinde öğrenci adı listelenmez.</p>
       {section&&<p className="text-sm font-semibold text-blue-900">{section} şubesi · {examName}</p>}
@@ -221,6 +298,9 @@ export function OutcomeFeedback({rows, history=[], scope, examName, subjectLabel
         <button type="button" className={button} onClick={download}>Metni indir</button>
         <button type="button" className={button} onClick={print}>Yazdır / PDF</button>
       </div>
+      {selected&&<button type="button" className={button+' w-full'} onClick={()=>void shareStudentFeedback()}>
+        Öğrenci raporunu paylaş
+      </button>}
       {timeline.size>0&&<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer text-sm font-semibold">Denemelere göre gelişim</summary>
         <label className="block text-sm">Kazanım<select className={outcomeField} value={topic?.key??''} onChange={e=>setFocus(e.target.value)}>{topics.map(t=><option key={t.key} value={t.key}>{subjectLabel(t.subject)} · {t.text}</option>)}</select></label>
         <ul className="mt-2 text-sm">{[...timeline].sort(([a],[b])=>a.localeCompare(b,'tr')).map(([name,t])=><li key={name}>{name}: {t.correct}/{t.total} doğru (%{format(100*t.correct/t.total)})</li>)}</ul>
