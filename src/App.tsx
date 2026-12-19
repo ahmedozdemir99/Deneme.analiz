@@ -388,84 +388,90 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A]">
-      {/* Brand and actions stay separate from the navigation. */}
-      <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-6 lg:px-8">
-          {/* Zone 1: Brand */}
-          <button
-            type="button"
-            onClick={() => {
-              changeGrade(8);
-            }}
-            className="flex min-w-0 items-center gap-2 text-left sm:gap-2.5"
-          >
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-700 text-white sm:size-9">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <div className="font-display text-xs font-extrabold tracking-tight text-slate-900 sm:text-sm">
-                LGS Deneme Analiz
-              </div>
-              <div className="hidden wrap-break-word text-[11px] font-medium text-slate-500 md:block">
-                {schoolLabel || '8. Sınıf Öğrenci Takip Arşivi'}
-              </div>
-            </div>
-          </button>
-
-          {/* Actions (Cloud Backup + PWA Install + Primary Upload CTA) */}
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <CloudBackupControl
-              cloud={cloud}
-              examCount={archive.exams.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.exams.length, 0)}
-              studentCount={archive.students.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.students.length, 0)}
-            />
-            <PWAInstallButton />
-            <button type="button"
-              onClick={() => setScan({ loaded: true, open: true })}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 sm:w-auto py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
-              <ScanLine className="size-4" />
-              <span className="hidden sm:inline">Fotoğraftan PDF</span>
-              <span className="sr-only">Tara</span>
-            </button>
+      {/* On phones only the menu stays pinned; the tools scroll out naturally. */}
+      <div className="no-print contents sm:sticky sm:top-0 sm:z-30 sm:block sm:border-b sm:border-slate-200 sm:bg-white/95 sm:backdrop-blur-xs">
+        <header className="relative z-40 bg-white sm:bg-transparent">
+          <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-6 lg:px-8">
+            {/* Zone 1: Brand */}
             <button
               type="button"
-              onClick={() => setIsUploadOpen(true)}
-              aria-label={uploadLabel}
-              title={uploadLabel}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1 sm:gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-2 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+              onClick={() => {
+                changeGrade(8);
+              }}
+              className="flex min-w-0 items-center gap-2 text-left sm:gap-2.5"
             >
-              <FileUp className="h-4 w-4" />
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-700 text-white sm:size-9">
+                <GraduationCap className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <div className="font-display text-xs font-extrabold tracking-tight text-slate-900 sm:text-sm">
+                  LGS Deneme Analiz
+                </div>
+                <div className="hidden wrap-break-word text-[11px] font-medium text-slate-500 md:block">
+                  {schoolLabel || '8. Sınıf Öğrenci Takip Arşivi'}
+                </div>
+              </div>
             </button>
-          </div>
-        </div>
 
-        <div className="mx-auto max-w-7xl px-3 pb-2 sm:px-6 lg:px-8">
-          <div className="relative inline-block">
-            <button type="button" aria-expanded={gradeMenuOpen} aria-controls="lower-grade-menu"
-              onClick={() => setGradeMenuOpen(open => !open)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800">
-              <GraduationCap className="size-4" aria-hidden="true" /> Ara Sınıflar{grade !== 8 ? ` · ${grade}. Sınıf` : ''} <span aria-hidden="true">▾</span>
-            </button>
-            {gradeMenuOpen && <div id="lower-grade-menu" onKeyDown={event => { if (event.key === 'Escape') setGradeMenuOpen(false); }}
-              className="absolute left-0 top-full z-40 mt-1 grid min-w-40 rounded-xl border border-blue-200 bg-white p-1 shadow-lg">
-              {LOWER_GRADES.map(item => <button key={item} type="button" onClick={() => changeGrade(item)}
-                aria-current={grade === item ? 'true' : undefined}
-                className="min-h-10 rounded-lg px-3 text-left text-sm font-semibold text-slate-800 hover:bg-blue-50">{item}. Sınıf</button>)}
-              {grade !== 8 && <button type="button" onClick={() => changeGrade(8)}
-                className="min-h-10 rounded-lg px-3 text-left text-sm font-semibold text-blue-800 hover:bg-blue-50">8. Sınıf · LGS</button>}
-            </div>}
+            {/* Actions (Cloud Backup + PWA Install + Primary Upload CTA) */}
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+              <CloudBackupControl
+                cloud={cloud}
+                examCount={archive.exams.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.exams.length, 0)}
+                studentCount={archive.students.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.students.length, 0)}
+              />
+              <PWAInstallButton />
+              <button type="button"
+                onClick={() => setScan({ loaded: true, open: true })}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 sm:w-auto py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
+                <ScanLine className="size-4" />
+                <span className="hidden sm:inline">Fotoğraftan PDF</span>
+                <span className="sr-only">Tara</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsUploadOpen(true)}
+                aria-label={uploadLabel}
+                title={uploadLabel}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1 sm:gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-2 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+              >
+                <FileUp className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-        </div>
 
-        {/* Navigation gets its own row, even on desktop. */}
-        <nav aria-label="Ana menü" className={`no-print mx-auto grid max-w-7xl auto-rows-fr grid-cols-3 gap-1 border-t border-slate-100 px-1.5 py-2 sm:px-6 lg:px-8 ${showApprovals ? 'sm:grid-cols-6 lg:grid-cols-7' : 'sm:grid-cols-6'}`}>
+          <div className="mx-auto max-w-7xl px-3 pb-2 sm:px-6 lg:px-8">
+            <div className="relative inline-block">
+              <button type="button" aria-expanded={gradeMenuOpen} aria-controls="lower-grade-menu"
+                onClick={() => setGradeMenuOpen(open => !open)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800">
+                <GraduationCap className="size-4" aria-hidden="true" /> Ara Sınıflar{grade !== 8 ? ` · ${grade}. Sınıf` : ''} <span aria-hidden="true">▾</span>
+              </button>
+              {gradeMenuOpen && <div id="lower-grade-menu" onKeyDown={event => { if (event.key === 'Escape') setGradeMenuOpen(false); }}
+                className="absolute left-0 top-full z-40 mt-1 grid min-w-40 rounded-xl border border-blue-200 bg-white p-1 shadow-lg">
+                {LOWER_GRADES.map(item => <button key={item} type="button" onClick={() => changeGrade(item)}
+                  aria-current={grade === item ? 'true' : undefined}
+                  className="min-h-10 rounded-lg px-3 text-left text-sm font-semibold text-slate-800 hover:bg-blue-50">{item}. Sınıf</button>)}
+                {grade !== 8 && <button type="button" onClick={() => changeGrade(8)}
+                  className="min-h-10 rounded-lg px-3 text-left text-sm font-semibold text-blue-800 hover:bg-blue-50">8. Sınıf · LGS</button>}
+              </div>}
+            </div>
+          </div>
+        </header>
+
+        <nav aria-label="Ana menü" className={`no-print sticky top-0 z-30 mx-auto grid w-full max-w-7xl auto-rows-fr grid-cols-3 gap-1 border-y border-slate-200 bg-white/95 px-1.5 py-2 backdrop-blur-xs sm:static sm:border-b-0 sm:border-t-slate-100 sm:bg-transparent sm:px-6 sm:backdrop-blur-none lg:px-8 ${showApprovals ? 'sm:grid-cols-6 lg:grid-cols-7' : 'sm:grid-cols-6'}`}>
           {navItems.map((item) => {
             const isActive = grade === 8 ? activeTab === item.id : item.id !== 'approvals' && lowerMode === lowerModeByNav[item.id];
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
+                onClick={(event) => {
+                  const menu = event.currentTarget.closest('nav');
+                  if (!isActive && menu && getComputedStyle(menu).position === 'sticky') {
+                    const edge = menu.previousElementSibling?.getBoundingClientRect().bottom ?? 0;
+                    if (edge < 0) window.scrollBy({ top: edge, behavior: 'instant' });
+                  }
                   if (grade === 8) {
                     setActiveTab(item.id);
                     if (item.id !== 'students') setSelectedStudentId(null);
@@ -489,7 +495,7 @@ export default function App() {
             );
           })}
         </nav>
-      </header>
+      </div>
 
       {/* Main Content Container */}
       <main className={`mx-auto w-full min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 ${activeTab === 'leaderboard' || (activeTab === 'students' && !selectedStudent) ? 'max-w-[96rem]' : 'max-w-7xl'}`}>
