@@ -160,7 +160,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               type="button"
               onClick={() => void cloud.restoreFromCloud()}
               disabled={isBusy}
-              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#881337] bg-[#881337] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#6b102b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#881337] disabled:opacity-50"
             >
               <CloudDownload className="h-3.5 w-3.5" />
               Buluttan Geri Yükle

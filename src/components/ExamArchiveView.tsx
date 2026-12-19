@@ -300,7 +300,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                   type="button"
                   onClick={() => void cloud.restoreFromCloud()}
                   disabled={cloud.syncStatus === 'syncing' || cloud.syncStatus === 'hydrating'}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-center border border-[#881337] bg-[#881337] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#6b102b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#881337] disabled:opacity-50"
                 >
                   <CloudDownload className="h-3.5 w-3.5" />
                   Buluttan Geri Yükle
