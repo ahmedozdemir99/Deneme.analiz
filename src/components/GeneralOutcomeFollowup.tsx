@@ -20,14 +20,31 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
   const [preview,setPreview]=useState<GeneralOutcomeChange>();
   const [loading,setLoading]=useState(false);
   const exam=state.exams.find(e=>e.id===examId);
-  const catalogBySubject=useMemo(()=>Object.fromEntries(subjects.map(({key})=>[key,scopedOutcomeCatalog(grade,key,state.students.flatMap(s=>s.exams.flatMap(e=>e.kazanimlar.filter(k=>k.subject===key).map(k=>k.text))))])) as Record<SubjectKey,string[]>,[state,grade,subjects]);
-  const inScope = state.students.filter(s=>classroom==='ALL'||s.sinif===classroom);
-  const history = inScope.flatMap(s=>s.exams.map(r=>({ id:s.id,name:s.name,classroom:s.sinif,date:r.examDate,examName:r.examName,examId:r.examId,
-    outcomes:r.kazanimlar.filter(k=>subject==='ALL'||k.subject===subject).map(k=>{
-      try{return {...k,text:canonicalOutcome(k.text,grade,catalogBySubject[k.subject])};}catch{return k;}
-    })
-  })));
-  const rows=exam?history.filter(h=>h.examId===exam.id):history;
+  const catalogBySubject=useMemo(()=>{
+    const known=new Map<SubjectKey,Set<string>>();
+    for(const student of state.students) for(const attempt of student.exams) for(const item of attempt.kazanimlar){
+      if(!known.has(item.subject)) known.set(item.subject,new Set());
+      known.get(item.subject)!.add(item.text);
+    }
+    return Object.fromEntries(subjects.map(({key})=>[key,scopedOutcomeCatalog(grade,key,[...known.get(key)??[]])])) as Record<SubjectKey,string[]>;
+  },[state.students,grade,subjects]);
+  const inScope = useMemo(()=>state.students.filter(s=>classroom==='ALL'||s.sinif===classroom),[state.students,classroom]);
+  const history = useMemo(()=>{
+    const canonicalBySubject=new Map<SubjectKey,Map<string,string>>();
+    return inScope.flatMap(s=>s.exams.map(r=>({ id:s.id,name:s.name,classroom:s.sinif,date:r.examDate,examName:r.examName,examId:r.examId,
+      outcomes:r.kazanimlar.filter(k=>subject==='ALL'||k.subject===subject).map(k=>{
+        if(!canonicalBySubject.has(k.subject)) canonicalBySubject.set(k.subject,new Map());
+        const cache=canonicalBySubject.get(k.subject)!;
+        let text=cache.get(k.text);
+        if(text===undefined){
+          try{text=canonicalOutcome(k.text,grade,catalogBySubject[k.subject]);}catch{text=k.text;}
+          cache.set(k.text,text);
+        }
+        return text===k.text?k:{...k,text};
+      })
+    })));
+  },[inScope,subject,grade,catalogBySubject]);
+  const rows=useMemo(()=>exam?history.filter(h=>h.examId===exam.id):history,[exam,history]);
   const expected = inScope.flatMap(s=>s.exams.filter(e=>e.examId===examId).map(e=>e.subjects[manualSubject]))
     .filter(s=>s.soru>0 && s.reported!==false);
   const max = expected.reduce((a,b)=>Math.max(a,b.soru),0);

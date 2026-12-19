@@ -26,6 +26,7 @@ import {
   mergeExamBundle,
   renameExamInState,
 } from './utils/storage';
+import { SchoolWeaknessView, warmSchoolWeakness } from './components/lazySchoolWeakness';
 import { StudentCardsView } from './components/StudentCardsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { CloudBackupControl } from './components/CloudBackupControl';
@@ -39,7 +40,6 @@ const BranchAnalysisView = React.lazy(() => import('./components/BranchAnalysisV
 const StudentDetailView = React.lazy(() => import('./components/StudentDetailView').then(module => ({ default: module.StudentDetailView })));
 const OverviewView = React.lazy(() => import('./components/OverviewView').then(module => ({ default: module.OverviewView })));
 const ExamArchiveView = React.lazy(() => import('./components/ExamArchiveView').then(module => ({ default: module.ExamArchiveView })));
-const SchoolWeaknessView = React.lazy(() => import('./components/SchoolWeaknessView').then(module => ({ default: module.SchoolWeaknessView })));
 const UploadModal = React.lazy(() => import('./components/UploadModal').then(module => ({ default: module.UploadModal })));
 const LeaderboardView = React.lazy(() => import('./components/LeaderboardView').then(module => ({ default: module.LeaderboardView })));
 const TeacherApprovals = React.lazy(() => import('./TeacherApprovals').then(module => ({ default: module.TeacherApprovals })));
@@ -175,6 +175,15 @@ export default function App() {
   }, [archive.exams]);
 
   const canViewArchive = role === 'teacher' || role === 'admin';
+  useEffect(() => {
+    if (!canViewArchive) return;
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warmSchoolWeakness, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(warmSchoolWeakness, 1000);
+    return () => window.clearTimeout(id);
+  }, [canViewArchive]);
   const analysis = useMemo(
     () => canViewArchive ? buildAnalysisState(archive) : EMPTY_ARCHIVE_STATE,
     [archive, canViewArchive],
@@ -448,6 +457,8 @@ export default function App() {
                   setActiveTab(item.id);
                   if (item.id !== 'students') setSelectedStudentId(null);
                 }}
+                onPointerEnter={item.id === 'weaknesses' ? warmSchoolWeakness : undefined}
+                onFocus={item.id === 'weaknesses' ? warmSchoolWeakness : undefined}
                 aria-current={isActive ? 'page' : undefined}
                 className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-semibold leading-tight sm:text-xs lg:min-h-10 lg:flex-row lg:gap-1.5 lg:px-2 [&>svg]:shrink-0 ${
                   isActive
