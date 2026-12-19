@@ -35,9 +35,10 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  Tooltip,
+  LabelList,
   Legend,
 } from 'recharts';
+import type { LabelProps, PieLabelRenderProps } from 'recharts';
 import {
   SubjectKey,
   StudentExamRecord,
@@ -57,6 +58,69 @@ import {
 import { ManualExamModal } from './ManualExamModal';
 import { ChartKind, ChartTypeSelector, VIVID_PALETTE } from './ChartTypeSelector';
 import { exportStudentToExcel } from '../utils/excelHandler';
+
+const STUDENT_SUBJECT_COLORS: Record<SubjectKey, string> = {
+  turkce: '#1D4ED8', tarih: '#7C3AED', din: '#0E7490',
+  ingilizce: '#B45309', matematik: '#BE123C', fen: '#047857',
+};
+const STUDENT_NET = '#2563EB';
+const STUDENT_POINT = '#7C3AED';
+const COMPARE_PREVIOUS = '#C2410C';
+const COMPARE_SCHOOL = '#047857';
+const COMPARE_GENERAL = '#7C3AED';
+const ANSWER_COLORS = { Doğru: '#047857', Yanlış: '#BE123C', Boş: '#64748B' } as const;
+const compactChartNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
+  ? value.toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '—';
+
+function StudentBarValue({ value, viewBox }: LabelProps) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || !viewBox || !('x' in viewBox)) return null;
+  const { x, y, width, height } = viewBox;
+  if (x == null || y == null || width == null || height == null || width < 9) return null;
+  const h = Math.abs(height);
+  const label = compactChartNumber(value);
+  if (h < 13) return null;
+  const horizontal = width >= label.length * 6 + 6;
+  const font = horizontal ? 10 : Math.min(10, width - 2, (h - 3) / (label.length * .65));
+  if (font < 7) return null;
+  const cx = width / 2, cy = h / 2;
+  return <svg x={x} y={Math.min(y, y + height)} width={width} height={h} overflow="hidden" pointerEvents="none">
+    <text className="student-chart-bar-value" x={cx} y={cy} textAnchor="middle" dominantBaseline="central"
+      transform={horizontal ? undefined : `rotate(-90 ${cx} ${cy})`}
+      fontSize={font} fontWeight={700} fill="#fff" stroke="#0f172a" strokeWidth={1.6} paintOrder="stroke">
+      {label}
+    </text>
+  </svg>;
+}
+
+function StudentPieValue({ cx, cy, midAngle, innerRadius, outerRadius, percent, value }: PieLabelRenderProps) {
+  if (typeof value !== 'number' || !percent || percent < .075 || cx == null || cy == null
+    || midAngle == null || innerRadius == null || outerRadius == null) return null;
+  const r = (innerRadius + outerRadius) / 2;
+  const angle = -midAngle * Math.PI / 180;
+  return <text className="student-chart-pie-value" x={cx + r * Math.cos(angle)} y={cy + r * Math.sin(angle)}
+    textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={700} fill="#fff"
+    stroke="#0f172a" strokeWidth={2} paintOrder="stroke" pointerEvents="none">{compactChartNumber(value)}</text>;
+}
+
+function ChartValueTable({ heading, columns, rows }: {
+  heading: string; columns: string[]; rows: { label: string; values: (number | null)[] }[];
+}) {
+  return <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50/60">
+    <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-700">Grafik değerleri</summary>
+    <div className="overflow-x-auto">
+      <table aria-label={heading} className="w-full border-collapse text-xs">
+        <thead><tr className="border-y border-slate-200 bg-slate-100/80">
+          <th scope="col" className="px-2 py-2 text-left">Kapsam</th>
+          {columns.map(column => <th key={column} scope="col" className="px-2 py-2 text-right">{column}</th>)}
+        </tr></thead>
+        <tbody>{rows.map((row, r) => <tr key={r} className="border-b border-slate-200 last:border-b-0">
+          <th scope="row" className="wrap-anywhere px-2 py-2 text-left font-medium">{row.label}</th>
+          {row.values.map((value, i) => <td key={i} className="whitespace-nowrap px-2 py-2 text-right font-mono tabular-nums">{compactChartNumber(value)}</td>)}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </details>;
+}
 
 const rankScopes = [
   ['sinif', 'Sınıf'],
@@ -155,49 +219,49 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
 
   // Chart 1 data: Multi-exam progression (Net, LGS, and all 6 subjects)
   const progressionData = sortedExams.map((ex, idx) => ({
-    name: ex.examName.length > 18 ? `D${idx + 1}: ${ex.examName.slice(0, 14)}…` : ex.examName,
+    name: `D${idx + 1}`,
     fullName: ex.examName,
     ogrenciNet: ex.toplam.net,
     okulNet: ex.toplam.kurumOrt ?? null,
     genelNet: ex.toplam.genelOrt ?? null,
-    ogrenciLgs: lowerGrade && !hasReportedLgsScore(ex.lgsPuan) ? null : ex.lgsPuan,
+    ogrenciLgs: hasReportedLgsScore(ex.lgsPuan) ? ex.lgsPuan : null,
     okulLgs: ex.okulOrtPuan ?? null,
     genelLgs: ex.genelOrtPuan ?? null,
-    turkce: ex.subjects.turkce.net,
-    tarih: ex.subjects.tarih.net,
-    din: ex.subjects.din.net,
-    ingilizce: ex.subjects.ingilizce.net,
-    matematik: ex.subjects.matematik.net,
-    fen: ex.subjects.fen.net,
+    turkce: ex.subjects.turkce.reported === false ? null : ex.subjects.turkce.net,
+    tarih: ex.subjects.tarih.reported === false ? null : ex.subjects.tarih.net,
+    din: ex.subjects.din.reported === false ? null : ex.subjects.din.net,
+    ingilizce: ex.subjects.ingilizce.reported === false ? null : ex.subjects.ingilizce.net,
+    matematik: ex.subjects.matematik.reported === false ? null : ex.subjects.matematik.net,
+    fen: ex.subjects.fen.reported === false ? null : ex.subjects.fen.net,
   }));
 
   const singleBenchmarkData =
     trendMetric === 'all_subjects'
       ? SUBJECT_LIST.map((s) => ({
           label: s.shortLabel,
-          deger: latest.subjects[s.key].net,
-          color: s.color,
+          deger: latest.subjects[s.key].reported === false ? null : latest.subjects[s.key].net,
+          color: STUDENT_SUBJECT_COLORS[s.key],
         }))
       : trendMetric === 'net'
       ? [
-          { label: 'Öğrenci', deger: latest.toplam.net, color: '#2563EB' },
+          { label: 'Öğrenci', deger: latest.toplam.net, color: STUDENT_NET },
           ...(latest.toplam.sinifOrt !== undefined
             ? [{ label: `${student.sinif} Ort.`, deger: latest.toplam.sinifOrt, color: '#8B5CF6' }]
             : []),
           ...(latest.toplam.kurumOrt !== undefined
-            ? [{ label: 'Okul Ort.', deger: latest.toplam.kurumOrt, color: '#10B981' }]
+            ? [{ label: 'Okul Ort.', deger: latest.toplam.kurumOrt, color: COMPARE_SCHOOL }]
             : []),
           ...(latest.toplam.genelOrt !== undefined
-            ? [{ label: 'Genel Ort.', deger: latest.toplam.genelOrt, color: '#F59E0B' }]
+            ? [{ label: 'Genel Ort.', deger: latest.toplam.genelOrt, color: COMPARE_PREVIOUS }]
             : []),
         ]
       : [
-          { label: 'Öğrenci', deger: latest.lgsPuan, color: '#2563EB' },
+          { label: 'Öğrenci', deger: hasReportedLgsScore(latest.lgsPuan) ? latest.lgsPuan : null, color: STUDENT_POINT },
           ...(latest.okulOrtPuan !== undefined
-            ? [{ label: 'Okul Ort.', deger: latest.okulOrtPuan, color: '#10B981' }]
+            ? [{ label: 'Okul Ort.', deger: latest.okulOrtPuan, color: COMPARE_SCHOOL }]
             : []),
           ...(latest.genelOrtPuan !== undefined
-            ? [{ label: 'Genel Ort.', deger: latest.genelOrtPuan, color: '#F59E0B' }]
+            ? [{ label: 'Genel Ort.', deger: latest.genelOrtPuan, color: COMPARE_PREVIOUS }]
             : []),
         ];
 
@@ -205,9 +269,9 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
   const subjectCompareData = SUBJECT_LIST.map((s) => ({
     ders: s.shortLabel,
     dersAd: s.label,
-    color: s.color,
-    sonrakiDeneme: compareTarget.subjects[s.key].net,
-    oncekiDeneme: compareBase ? compareBase.subjects[s.key].net : null,
+    color: STUDENT_SUBJECT_COLORS[s.key],
+    sonrakiDeneme: compareTarget.subjects[s.key].reported === false ? null : compareTarget.subjects[s.key].net,
+    oncekiDeneme: compareBase && compareBase.subjects[s.key].reported !== false ? compareBase.subjects[s.key].net : null,
     okulOrt: compareTarget.subjects[s.key].kurumOrt ?? null,
     genelOrt: compareTarget.subjects[s.key].genelOrt ?? null,
   }));
@@ -227,10 +291,15 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
 
   const latestSelectedSubject = compareTarget.subjects[selectedSubject];
   const dybPieData = [
-    { name: 'Doğru', value: latestSelectedSubject.dogru, color: '#10B981' },
-    { name: 'Yanlış', value: latestSelectedSubject.yanlis, color: '#F43F5E' },
-    { name: 'Boş', value: latestSelectedSubject.bos, color: '#94A3B8' },
-  ].filter((item) => item.value > 0);
+    { name: 'Doğru', value: reportedCount(latestSelectedSubject, 'dogru') ?? null, color: ANSWER_COLORS.Doğru },
+    { name: 'Yanlış', value: reportedCount(latestSelectedSubject, 'yanlis') ?? null, color: ANSWER_COLORS.Yanlış },
+    { name: 'Boş', value: reportedCount(latestSelectedSubject, 'bos') ?? null, color: ANSWER_COLORS.Boş },
+  ];
+
+  const trendKeys = trendMetric === 'all_subjects' ? SUBJECT_LIST.map(s => s.key)
+    : trendMetric === 'net' ? ['ogrenciNet', 'okulNet', 'genelNet'] as const : ['ogrenciLgs', 'okulLgs', 'genelLgs'] as const;
+  const primaryTrendColor = trendMetric === 'lgs' ? STUDENT_POINT : STUDENT_NET;
+  const positive = (value: number | null) => value !== null && value > 0;
 
   const handleExportCsv = () => {
     const csv = exportStudentArchiveCsv(student, lowerGrade);
@@ -1059,7 +1128,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
       {/* Colorful Comparison Charts Grid with Selectable Chart Types */}
       <div id="ilerleme-grafikleri" className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Chart 1: Progression / Benchmark */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-5 sm:px-5">
           <div className="mb-4 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1116,56 +1185,44 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
             <ResponsiveContainer width="100%" height="100%">
               {examCount >= 2 ? (
                 trendChartType === 'bar' ? (
-                  <BarChart data={progressionData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                  <BarChart accessibilityLayer={false} data={progressionData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} />
-                    <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                    <Tooltip
-                      formatter={(val: unknown) =>
-                        typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                      }
-                      contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
+                    <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                     {trendMetric === 'all_subjects' ? (
                       SUBJECT_LIST.map((s) => (
-                        <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[4, 4, 0, 0]} />
+                        <Bar key={s.key} dataKey={s.key} name={s.label} fill={STUDENT_SUBJECT_COLORS[s.key]} radius={[4, 4, 0, 0]} label={StudentBarValue} />
                       ))
                     ) : (
                       <>
                         <Bar
                           dataKey={trendMetric === 'net' ? 'ogrenciNet' : 'ogrenciLgs'}
                           name={student.name}
-                          fill="#2563EB"
-                          radius={[4, 4, 0, 0]}
+                          fill={primaryTrendColor}
+                          radius={[4, 4, 0, 0]} label={StudentBarValue}
                         />
                         <Bar
                           dataKey={trendMetric === 'net' ? 'okulNet' : 'okulLgs'}
                           name="Okul Ort."
-                          fill="#10B981"
-                          radius={[4, 4, 0, 0]}
+                          fill={COMPARE_SCHOOL}
+                          radius={[4, 4, 0, 0]} label={StudentBarValue}
                         />
                         <Bar
                           dataKey={trendMetric === 'net' ? 'genelNet' : 'genelLgs'}
                           name="Genel Ort."
-                          fill="#F59E0B"
-                          radius={[4, 4, 0, 0]}
+                          fill={COMPARE_PREVIOUS}
+                          radius={[4, 4, 0, 0]} label={StudentBarValue}
                         />
                       </>
                     )}
                   </BarChart>
                 ) : trendChartType === 'line' ? (
-                  <LineChart data={progressionData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                  <LineChart accessibilityLayer={false} data={progressionData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} />
-                    <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                    <Tooltip
-                      formatter={(val: unknown) =>
-                        typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                      }
-                      contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
+                    <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                     {trendMetric === 'all_subjects' ? (
                       SUBJECT_LIST.map((s) => (
                         <Line
@@ -1173,7 +1230,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={s.key}
                           name={s.label}
-                          stroke={s.color}
+                          stroke={STUDENT_SUBJECT_COLORS[s.key]}
                           strokeWidth={2.5}
                           dot={{ r: 4 }}
                         />
@@ -1184,15 +1241,17 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'ogrenciNet' : 'ogrenciLgs'}
                           name={student.name}
-                          stroke="#2563EB"
+                          stroke={primaryTrendColor}
                           strokeWidth={3}
-                          dot={{ r: 5, fill: '#2563EB' }}
-                        />
+                          dot={{ r: 5, fill: primaryTrendColor }}
+                        >
+                          {progressionData.length <= 8 && <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />}
+                        </Line>
                         <Line
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'okulNet' : 'okulLgs'}
                           name="Okul Ort."
-                          stroke="#10B981"
+                          stroke={COMPARE_SCHOOL}
                           strokeWidth={2.25}
                           strokeDasharray="4 4"
                           dot={{ r: 4 }}
@@ -1201,7 +1260,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'genelNet' : 'genelLgs'}
                           name="Genel Ort."
-                          stroke="#F59E0B"
+                          stroke={COMPARE_PREVIOUS}
                           strokeWidth={2}
                           strokeDasharray="3 3"
                           dot={{ r: 3 }}
@@ -1210,17 +1269,11 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     )}
                   </LineChart>
                 ) : (
-                  <AreaChart data={progressionData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                  <AreaChart accessibilityLayer={false} data={progressionData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} />
-                    <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                    <Tooltip
-                      formatter={(val: unknown) =>
-                        typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                      }
-                      contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
+                    <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                     {trendMetric === 'all_subjects' ? (
                       SUBJECT_LIST.map((s) => (
                         <Area
@@ -1228,8 +1281,8 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={s.key}
                           name={s.label}
-                          stroke={s.color}
-                          fill={s.color}
+                          stroke={STUDENT_SUBJECT_COLORS[s.key]}
+                          fill={STUDENT_SUBJECT_COLORS[s.key]}
                           fillOpacity={0.14}
                           strokeWidth={2}
                         />
@@ -1240,17 +1293,19 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'ogrenciNet' : 'ogrenciLgs'}
                           name={student.name}
-                          stroke="#2563EB"
-                          fill="#3B82F6"
+                          stroke={primaryTrendColor}
+                          fill={primaryTrendColor}
                           fillOpacity={0.28}
                           strokeWidth={2.5}
-                        />
+                        >
+                          {progressionData.length <= 8 && <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />}
+                        </Area>
                         <Area
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'okulNet' : 'okulLgs'}
                           name="Okul Ort."
-                          stroke="#10B981"
-                          fill="#34D399"
+                          stroke={COMPARE_SCHOOL}
+                          fill={COMPARE_SCHOOL}
                           fillOpacity={0.18}
                           strokeWidth={2}
                         />
@@ -1258,8 +1313,8 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'genelNet' : 'genelLgs'}
                           name="Genel Ort."
-                          stroke="#F59E0B"
-                          fill="#FBBF24"
+                          stroke={COMPARE_PREVIOUS}
+                          fill={COMPARE_PREVIOUS}
                           fillOpacity={0.14}
                           strokeWidth={2}
                         />
@@ -1268,16 +1323,10 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   </AreaChart>
                 )
               ) : trendChartType === 'pie' ? (
-                <PieChart>
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <PieChart accessibilityLayer={false}>
+                  <Legend itemSorter={null} wrapperStyle={{ fontSize: '11px' }} />
                   <Pie
-                    data={singleBenchmarkData.filter((d) => d.deger > 0)}
+                    data={singleBenchmarkData.filter((d) => positive(d.deger))}
                     dataKey="deger"
                     nameKey="label"
                     cx="50%"
@@ -1285,16 +1334,18 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     innerRadius={45}
                     outerRadius={88}
                     paddingAngle={3}
+                    label={StudentPieValue}
+                    labelLine={false}
                   >
                     {singleBenchmarkData
-                      .filter((d) => d.deger > 0)
+                      .filter((d) => positive(d.deger))
                       .map((entry, idx) => (
                         <Cell key={entry.label} fill={entry.color || VIVID_PALETTE[idx % VIVID_PALETTE.length]} />
                       ))}
                   </Pie>
                 </PieChart>
               ) : trendChartType === 'hbar' ? (
-                <BarChart
+                <BarChart accessibilityLayer={false}
                   data={singleBenchmarkData}
                   layout="vertical"
                   margin={{ top: 8, right: 16, left: 16, bottom: 4 }}
@@ -1302,32 +1353,20 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
                   <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis type="category" dataKey="label" width={70} tick={{ fontSize: 11, fill: '#334155' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Bar dataKey="deger" name="Değer" radius={[0, 6, 6, 0]} maxBarSize={36}>
+                  <Bar dataKey="deger" name="Değer" radius={[0, 6, 6, 0]} maxBarSize={36} label={StudentBarValue}>
                     {singleBenchmarkData.map((entry, idx) => (
                       <Cell key={entry.label} fill={entry.color || VIVID_PALETTE[idx % VIVID_PALETTE.length]} />
                     ))}
                   </Bar>
                 </BarChart>
               ) : (
-                <BarChart
+                <BarChart accessibilityLayer={false}
                   data={singleBenchmarkData}
-                  margin={{ top: 8, right: 16, left: 0, bottom: 4 }}
+                  margin={{ top: 20, right: 16, left: 0, bottom: 4 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#475569' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
+                  <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
                   <Bar
                     dataKey="deger"
                     name={
@@ -1338,7 +1377,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                         : 'Toplam Net'
                     }
                     radius={[6, 6, 0, 0]}
-                    maxBarSize={54}
+                    maxBarSize={54} label={StudentBarValue}
                   >
                     {singleBenchmarkData.map((entry, idx) => (
                       <Cell key={entry.label} fill={entry.color || VIVID_PALETTE[idx % VIVID_PALETTE.length]} />
@@ -1348,10 +1387,14 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
               )}
             </ResponsiveContainer>
           </div>
+          <ChartValueTable heading="Deneme gelişimi değerleri"
+            columns={examCount < 2 ? ['Değer'] : trendMetric === 'all_subjects' ? SUBJECT_LIST.map(s => s.shortLabel) : ['Öğrenci', 'Okul Ort.', 'Genel Ort.']}
+            rows={examCount < 2 ? singleBenchmarkData.map(d => ({ label: d.label, values: [d.deger] }))
+              : progressionData.map(d => ({ label: d.name + ' · ' + d.fullName, values: trendKeys.map(key => d[key]) }))} />
         </section>
 
         {/* Chart 2: Subject-by-Subject Comparison (Selectable Types & Colorful) */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-5 sm:px-5">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
@@ -1373,23 +1416,16 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
           <div className="h-68 w-full">
             <ResponsiveContainer width="100%" height="100%">
               {subjectChartType === 'bar' ? (
-                <BarChart data={subjectCompareData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
+                <BarChart accessibilityLayer={false} data={subjectCompareData} margin={{ top: 20, right: 10, left: 0, bottom: 4 }} barGap={1} barCategoryGap="7%">
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    labelFormatter={(_, payload) => payload?.[0]?.payload?.dersAd ?? ''}
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                   <Bar
                     dataKey="sonrakiDeneme"
                     name={compareBase ? 'Sonraki Deneme' : 'Öğrenci Net'}
-                    fill="#2563EB"
-                    radius={[4, 4, 0, 0]}
+                    fill={STUDENT_NET}
+                    radius={[4, 4, 0, 0]} label={StudentBarValue}
                   >
                     {!compareBase &&
                       subjectCompareData.map((entry) => (
@@ -1400,76 +1436,65 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     <Bar
                       dataKey="oncekiDeneme"
                       name="Önceki Deneme"
-                      fill="#F97316"
-                      radius={[4, 4, 0, 0]}
+                      fill={COMPARE_PREVIOUS}
+                      radius={[4, 4, 0, 0]} label={StudentBarValue}
                     />
                   )}
-                  <Bar dataKey="okulOrt" name="Okul Ort." fill="#10B981" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="genelOrt" name="Genel Ort." fill="#A855F7" fillOpacity={0.5} radius={[4, 4, 0, 0]} />
+                  {subjectCompareData.some(d => d.okulOrt !== null) && <Bar dataKey="okulOrt" name="Okul Ort." fill={COMPARE_SCHOOL} radius={[4, 4, 0, 0]} label={StudentBarValue} />}
+                  {subjectCompareData.some(d => d.genelOrt !== null) && <Bar dataKey="genelOrt" name="Genel Ort." fill={COMPARE_GENERAL} fillOpacity={0.5} radius={[4, 4, 0, 0]} label={StudentBarValue} />}
                 </BarChart>
               ) : subjectChartType === 'radar' ? (
-                <RadarChart data={subjectCompareData} cx="50%" cy="50%" outerRadius="72%">
+                <RadarChart accessibilityLayer={false} data={subjectCompareData} cx="50%" cy="50%" outerRadius="72%">
                   <PolarGrid stroke="#CBD5E1" />
                   <PolarAngleAxis dataKey="ders" tick={{ fontSize: 11, fill: '#334155' }} />
                   <PolarRadiusAxis tick={{ fontSize: 10, fill: '#64748B' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                   <Radar
                     name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
                     dataKey="sonrakiDeneme"
-                    stroke="#2563EB"
-                    fill="#3B82F6"
+                    stroke={STUDENT_NET}
+                    fill={STUDENT_NET}
                     fillOpacity={0.35}
                   />
                   {compareBase && (
                     <Radar
                       name="Önceki Deneme"
                       dataKey="oncekiDeneme"
-                      stroke="#F97316"
-                      fill="#FB923C"
+                      stroke={COMPARE_PREVIOUS}
+                      fill={COMPARE_PREVIOUS}
                       fillOpacity={0.28}
                     />
                   )}
                   <Radar
                     name="Okul Ort."
                     dataKey="okulOrt"
-                    stroke="#10B981"
-                    fill="#34D399"
+                    stroke={COMPARE_SCHOOL}
+                    fill={COMPARE_SCHOOL}
                     fillOpacity={0.2}
                   />
                 </RadarChart>
               ) : subjectChartType === 'line' ? (
-                <LineChart data={subjectCompareData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                <LineChart accessibilityLayer={false} data={subjectCompareData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    labelFormatter={(_, payload) => payload?.[0]?.payload?.dersAd ?? ''}
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                   <Line
                     type="monotone"
                     dataKey="sonrakiDeneme"
                     name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
-                    stroke="#2563EB"
+                    stroke={STUDENT_NET}
                     strokeWidth={3}
                     dot={{ r: 5 }}
-                  />
+                  >
+                    <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />
+                  </Line>
                   {compareBase && (
                     <Line
                       type="monotone"
                       dataKey="oncekiDeneme"
                       name="Önceki Deneme"
-                      stroke="#F97316"
+                      stroke={COMPARE_PREVIOUS}
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
                     />
@@ -1478,7 +1503,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     type="monotone"
                     dataKey="okulOrt"
                     name="Okul Ort."
-                    stroke="#10B981"
+                    stroke={COMPARE_SCHOOL}
                     strokeWidth={2}
                     strokeDasharray="4 4"
                     dot={{ r: 3 }}
@@ -1487,41 +1512,36 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     type="monotone"
                     dataKey="genelOrt"
                     name="Genel Ort."
-                    stroke="#8B5CF6"
+                    stroke={COMPARE_GENERAL}
                     strokeWidth={2}
                     strokeDasharray="3 3"
                     dot={false}
                   />
                 </LineChart>
               ) : subjectChartType === 'area' ? (
-                <AreaChart data={subjectCompareData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                <AreaChart accessibilityLayer={false} data={subjectCompareData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? formatTrNumber(val, 2) : String(val ?? '')
-                    }
-                    labelFormatter={(_, payload) => payload?.[0]?.payload?.dersAd ?? ''}
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                   <Area
                     type="monotone"
                     dataKey="sonrakiDeneme"
                     name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
-                    stroke="#2563EB"
-                    fill="#3B82F6"
+                    stroke={STUDENT_NET}
+                    fill={STUDENT_NET}
                     fillOpacity={0.3}
                     strokeWidth={2.5}
-                  />
+                  >
+                    <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />
+                  </Area>
                   {compareBase && (
                     <Area
                       type="monotone"
                       dataKey="oncekiDeneme"
                       name="Önceki Deneme"
-                      stroke="#F97316"
-                      fill="#FB923C"
+                      stroke={COMPARE_PREVIOUS}
+                      fill={COMPARE_PREVIOUS}
                       fillOpacity={0.22}
                       strokeWidth={2}
                     />
@@ -1530,23 +1550,17 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     type="monotone"
                     dataKey="okulOrt"
                     name="Okul Ort."
-                    stroke="#10B981"
-                    fill="#34D399"
+                    stroke={COMPARE_SCHOOL}
+                    fill={COMPARE_SCHOOL}
                     fillOpacity={0.18}
                     strokeWidth={2}
                   />
                 </AreaChart>
               ) : (
-                <PieChart>
-                  <Tooltip
-                    formatter={(val: unknown) =>
-                      typeof val === 'number' ? `${formatTrNumber(val, 2)} Net` : String(val ?? '')
-                    }
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <PieChart accessibilityLayer={false}>
+                  <Legend itemSorter={null} wrapperStyle={{ fontSize: '11px' }} />
                   <Pie
-                    data={subjectCompareData.filter((d) => d.sonrakiDeneme > 0)}
+                    data={subjectCompareData.filter((d) => positive(d.sonrakiDeneme))}
                     dataKey="sonrakiDeneme"
                     nameKey="dersAd"
                     cx="50%"
@@ -1554,9 +1568,11 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     innerRadius={45}
                     outerRadius={88}
                     paddingAngle={3}
+                    label={StudentPieValue}
+                    labelLine={false}
                   >
                     {subjectCompareData
-                      .filter((d) => d.sonrakiDeneme > 0)
+                      .filter((d) => positive(d.sonrakiDeneme))
                       .map((entry) => (
                         <Cell key={entry.ders} fill={entry.color} />
                       ))}
@@ -1565,11 +1581,16 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
               )}
             </ResponsiveContainer>
           </div>
+          <ChartValueTable heading="Ders bazlı net karşılaştırması değerleri"
+            columns={compareBase ? ['Önceki', 'Sonraki', 'Okul Ort.', 'Genel Ort.'] : ['Öğrenci', 'Okul Ort.', 'Genel Ort.']}
+            rows={subjectCompareData.map(d => ({ label: d.dersAd, values: [
+              ...(compareBase ? [d.oncekiDeneme] : []), d.sonrakiDeneme, d.okulOrt, d.genelOrt,
+            ] }))} />
         </section>
       </div>
 
       {/* Chart 3: Per-Subject D / Y / B Inspector (Selectable Types) */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
+      <section className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-5 sm:px-5">
         <div className="mb-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1592,18 +1613,19 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
               <button
                 key={s.key}
                 type="button"
+                aria-pressed={selectedSubject === s.key}
                 onClick={() => setSelectedSubject(s.key)}
                 className={`deneme-segment inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                   selectedSubject === s.key
                     ? 'text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
-                style={selectedSubject === s.key ? { backgroundColor: s.color } : undefined}
+                style={selectedSubject === s.key ? { backgroundColor: STUDENT_SUBJECT_COLORS[s.key] } : undefined}
               >
                 <span
                   className="h-2 w-2 rounded-full"
                   style={{
-                    backgroundColor: selectedSubject === s.key ? '#ffffff' : s.color,
+                    backgroundColor: selectedSubject === s.key ? '#ffffff' : STUDENT_SUBJECT_COLORS[s.key],
                   }}
                 />
                 {s.label}
@@ -1615,14 +1637,10 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
         <div className="h-60 w-full">
           <ResponsiveContainer width="100%" height="100%">
             {dybChartType === 'pie' ? (
-              <PieChart>
-                <Tooltip
-                  formatter={(val: unknown) => `${val} Soru`}
-                  contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+              <PieChart accessibilityLayer={false}>
+                <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                 <Pie
-                  data={dybPieData}
+                  data={dybPieData.filter(d => positive(d.value))}
                   dataKey="value"
                   nameKey="name"
                   cx="50%"
@@ -1630,61 +1648,61 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   innerRadius={45}
                   outerRadius={84}
                   paddingAngle={3}
+                    label={StudentPieValue}
+                    labelLine={false}
                 >
-                  {dybPieData.map((entry) => (
+                  {dybPieData.filter(d => positive(d.value)).map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Pie>
               </PieChart>
             ) : dybChartType === 'area' ? (
-              <AreaChart data={subjectBreakdownData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+              <AreaChart accessibilityLayer={false} data={subjectBreakdownData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
-                <Tooltip
-                  labelFormatter={(_, payload) => payload?.[0]?.payload?.fullName ?? ''}
-                  contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Area type="monotone" dataKey="Doğru" stroke="#10B981" fill="#10B981" fillOpacity={0.28} strokeWidth={2.5} />
-                <Area type="monotone" dataKey="Yanlış" stroke="#F43F5E" fill="#F43F5E" fillOpacity={0.22} strokeWidth={2.5} />
-                <Area type="monotone" dataKey="Boş" stroke="#94A3B8" fill="#94A3B8" fillOpacity={0.18} strokeWidth={2} />
+                <YAxis width={30} allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
+                <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
+                <Area type="monotone" dataKey="Doğru" stroke={ANSWER_COLORS.Doğru} fill={ANSWER_COLORS.Doğru} fillOpacity={0.28} strokeWidth={2.5} >
+                  {subjectBreakdownData.length <= 8 && <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />}
+                </Area>
+                <Area type="monotone" dataKey="Yanlış" stroke={ANSWER_COLORS.Yanlış} fill={ANSWER_COLORS.Yanlış} fillOpacity={0.22} strokeWidth={2.5} />
+                <Area type="monotone" dataKey="Boş" stroke={ANSWER_COLORS.Boş} fill={ANSWER_COLORS.Boş} fillOpacity={0.18} strokeWidth={2} />
               </AreaChart>
             ) : (
-              <BarChart data={subjectBreakdownData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+              <BarChart accessibilityLayer={false} data={subjectBreakdownData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
-                <Tooltip
-                  labelFormatter={(_, payload) => payload?.[0]?.payload?.fullName ?? ''}
-                  contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <YAxis width={30} allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
+                <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
                 <Bar
                   dataKey="Doğru"
                   stackId={dybChartType === 'stacked' ? 'a' : undefined}
-                  fill="#10B981"
+                  fill={ANSWER_COLORS.Doğru}
                   radius={dybChartType === 'stacked' ? [0, 0, 0, 0] : [4, 4, 0, 0]}
-                  maxBarSize={44}
+                  maxBarSize={44} label={StudentBarValue}
                 />
                 <Bar
                   dataKey="Yanlış"
                   stackId={dybChartType === 'stacked' ? 'a' : undefined}
-                  fill="#F43F5E"
+                  fill={ANSWER_COLORS.Yanlış}
                   radius={dybChartType === 'stacked' ? [0, 0, 0, 0] : [4, 4, 0, 0]}
-                  maxBarSize={44}
+                  maxBarSize={44} label={StudentBarValue}
                 />
                 <Bar
                   dataKey="Boş"
                   stackId={dybChartType === 'stacked' ? 'a' : undefined}
-                  fill="#94A3B8"
+                  fill={ANSWER_COLORS.Boş}
                   radius={[4, 4, 0, 0]}
-                  maxBarSize={44}
+                  maxBarSize={44} label={StudentBarValue}
                 />
               </BarChart>
             )}
           </ResponsiveContainer>
         </div>
+        <ChartValueTable heading="Doğru, yanlış ve boş değerleri" columns={['Doğru', 'Yanlış', 'Boş', 'Net']}
+          rows={dybChartType === 'pie' ? [{label: compareTarget.examName, values: [
+            ...dybPieData.map(d => d.value), latestSelectedSubject.reported === false ? null : latestSelectedSubject.net,
+          ]}] : subjectBreakdownData.map(d => ({ label: d.name + ' · ' + d.fullName, values: [d.Doğru, d.Yanlış, d.Boş, d.Net] }))} />
       </section>
 
       {/* Diagnostics: Eksikler ve Geliştirme Gereken Yerler */}
