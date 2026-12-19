@@ -12,8 +12,8 @@ const advice=(p:number,blank:number)=>p<50
   ? (blank>0 ? 'Örnek bir soruyu adım adım çöz, ardından boş bıraktığın soruya dön.' : 'Kuralı bir örnek üzerinden tekrar et, sonra iki benzer soru çöz.')
   : 'Yanlışını incele ve bir sonraki derste kısa bir tekrar testiyle kontrol et.';
 const emptyHistory:FeedbackRow[]=[];
-export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, subjectLabel, singleStudentId, initialSection, showParticipation}:{
-  rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;initialSection?:string;showParticipation?:boolean;
+export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, subjectLabel, singleStudentId, initialSection, groupRows, groupExamName}:{
+  rows:FeedbackRow[]; history?:FeedbackRow[]; scope:string;examName:string;subjectLabel:(s:SubjectKey)=>string;singleStudentId?:string;initialSection?:string;groupRows?:FeedbackRow[];groupExamName?:string;
 }) {
   const [choice,setChoice]=useState(()=>initialSection?'section:'+initialSection:'');
   const [pickerOpen,setPickerOpen]=useState(false);
@@ -45,18 +45,27 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
   const effectiveChoice=section ? 'section:'+section : selected ? 'student:'+selected.id : '';
   const recipientKey=JSON.stringify([scope,effectiveChoice,selectedId??null]);
   const note=draft.recipientKey===recipientKey?draft.text:'';
-  const measured=useMemo(()=>selectedId!==undefined?rows.filter(row=>row.id===selectedId)
-    :section?rows.filter(row=>row.classroom===section):rows,[rows,section,selectedId]);
+  const useParticipantRatio=selectedId===undefined && groupRows!==undefined;
+  const source=useParticipantRatio?groupRows:rows;
+  const measured=useMemo(()=>selectedId!==undefined?source.filter(row=>row.id===selectedId)
+    :section?source.filter(row=>row.classroom===section):source,[source,section,selectedId]);
   const through=useMemo(()=>selectedId!==undefined?history.filter(row=>row.id===selectedId)
     :section?history.filter(row=>row.classroom===section):history,[history,section,selectedId]);
-  const topics=useMemo(()=>summarizeMeasuredOutcomes(measured),[measured]);
+  const participantCount=useMemo(()=>new Set(measured.map(row=>row.id)).size,[measured]);
+  const topics=useMemo(()=>{
+    const totals=summarizeMeasuredOutcomes(measured);
+    if(!useParticipantRatio || !participantCount)return totals;
+    return totals.map(t=>({...t,pct:100*t.correctStudentCount/participantCount}))
+      .sort((a,b)=>a.correctStudentCount-b.correctStudentCount || b.total-a.total);
+  },[measured,participantCount,useParticipantRatio]);
   const gaps=topics.filter(t=>t.pct<limit);
   const recipient=selected?`${selected.name} · ${selected.classroom}`:section?`${section} şubesi`:scope;
   // Gaps are already sorted from lowest success; keep the first priority for each lesson.
   const seenSubjects=new Set<SubjectKey>();
   const isGroupReport=selectedId===undefined;
-  const participantCount=useMemo(()=>new Set(measured.map(row=>row.id)).size,[measured]);
-  const participationLine=showParticipation && isGroupReport ? participantCount+' katılımcı' : '';
+  const participationLine=useParticipantRatio ? participantCount+' katılımcı' : '';
+  const reportExamName=useParticipantRatio ? groupExamName??examName : examName;
+  const studentRatio=(correct:number)=>correct+'/'+participantCount;
   const groupLabel=section?'Şube':'Sınıf düzeyi';
   const lessonPriorities=isGroupReport?gaps.filter(item=>{
     if(seenSubjects.has(item.subject))return false;
@@ -65,10 +74,10 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
   }):[];
   const classInstruction='Öncelikli kazanımı bir örnek üzerinden yeniden anlatın, ardından kısa bir kontrol sorusuyla pekiştirin.';
   const report=[
-    'Kazanım geri bildirimi', examName + ' · ' + recipient,
+    'Kazanım geri bildirimi', reportExamName + ' · ' + recipient,
     ...(participationLine?[participationLine]:[]),
     `Öncelikli tekrar (%${limit} altı):`,
-    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${t.correct}/${t.total} doğru (%${format(t.pct)}), ${t.wrong} yanlış, ${t.blank} boş.${participationLine ? ' Ölçülen: '+t.studentCount+'/'+participantCount+' öğrenci.' : isGroupReport ? '' : ' '+advice(t.pct,t.blank)}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
+    ...(gaps.length?gaps.map(t=>`• ${subjectLabel(t.subject)} | ${t.text}: ${useParticipantRatio ? studentRatio(t.correctStudentCount)+' öğrenci doğru yaptı.' : t.correct+'/'+t.total+' doğru (%'+format(t.pct)+'), '+t.wrong+' yanlış, '+t.blank+' boş.'+(isGroupReport?'':' '+advice(t.pct,t.blank))}`):['Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.']),
     ...(lessonPriorities.length?['',groupLabel+' için tekrar önerisi: '+classInstruction]:[]),
     ...(note.trim()?['', 'Öğretmen notu: '+note.trim()]:[]),
     'Ölçülmeyen kazanımlar bu rapora dahil değildir.',
@@ -124,7 +133,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     const heading=doc.createElement('h1');
     heading.textContent='Kazanım geri bildirimi';
     const scopeLine=doc.createElement('p');
-    scopeLine.textContent=examName + ' · ' + recipient + (participationLine?' · '+participationLine:'');
+    scopeLine.textContent=reportExamName + ' · ' + recipient + (participationLine?' · '+participationLine:'');
     const summary=doc.createElement('p');
     summary.textContent=`%${limit} altı · ${gaps.length} öncelikli / ${topics.length} ölçülen kazanım`;
     header.append(heading,scopeLine,summary);
@@ -140,8 +149,9 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
       frame.className='table-frame';
       for(const [subject,group] of groups){
         const table=doc.createElement('table');
+        const labels=useParticipantRatio?['Kazanım','Doğru Yapan / Katılan']:['Kazanım','Doğru / Toplam','Yanlış','Boş','Başarı'];
         const widths=doc.createElement('colgroup');
-        for(const width of [57,13,10,8,12]){
+        for(const width of useParticipantRatio?[75,25]:[57,13,10,8,12]){
           const col=doc.createElement('col');
           col.style.width=width+'%'; widths.append(col);
         }
@@ -150,27 +160,20 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
         const titleRow=heading.insertRow();
         titleRow.className='subject';
         const title=doc.createElement('th');
-        title.colSpan=5;
+        title.colSpan=labels.length;
         title.textContent=subjectLabel(subject) + ' · ' + group.length + ' kazanım';
         titleRow.append(title);
         const head=heading.insertRow();
-        for(const label of ['Kazanım','Doğru / Toplam','Yanlış','Boş','Başarı']){
+        for(const label of labels){
           const th=doc.createElement('th');
           th.scope='col'; th.textContent=label; head.append(th);
         }
         const body=table.createTBody();
         for(const topic of group){
           const row=body.insertRow();
-          for(const text of [topic.text, topic.correct+'/'+topic.total, String(topic.wrong), String(topic.blank), '%'+format(topic.pct)]){
-            const cell=row.insertCell();
-            cell.textContent=text;
-            if(cell.cellIndex===0 && participationLine){
-              const coverage=doc.createElement('small');
-              coverage.style.display='block';
-              coverage.textContent=topic.studentCount+'/'+participantCount+' öğrenci ölçüldü';
-              cell.append(coverage);
-            }
-          }
+          const values=useParticipantRatio?[topic.text,studentRatio(topic.correctStudentCount)]
+            :[topic.text,topic.correct+'/'+topic.total,String(topic.wrong),String(topic.blank),'%'+format(topic.pct)];
+          for(const text of values)row.insertCell().textContent=text;
         }
         frame.append(table);
       }
@@ -285,11 +288,12 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     {!topics.length?<p className="text-sm text-slate-600">Bu kapsamda soru bazında ölçülmüş kazanım bulunmuyor. Ölçülmeyen kazanımlar eksik sayılmaz.</p>:<>
       <p className="text-sm text-slate-700">{gaps.length} öncelikli kazanım · {topics.length} ölçülen kazanım. Şube özetinde öğrenci adı listelenmez.</p>
       {section&&!participationLine&&<p className="text-sm font-semibold text-blue-900">{section} şubesi · {examName}</p>}
+      {useParticipantRatio&&<p className="text-xs text-slate-600">Başarı ölçütü: Doğru yapan / Katılan</p>}
       {lessonPriorities.length>0&&<details className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-sm">
         <summary className="cursor-pointer font-semibold text-blue-900">Ders ders ilk tekrar öncelikleri</summary>
         <ul className="mt-2 space-y-2">
           {lessonPriorities.map(item=><li key={item.key}>
-            <strong>{subjectLabel(item.subject)} · %{format(item.pct)}</strong>
+            <strong>{subjectLabel(item.subject)} · {useParticipantRatio?studentRatio(item.correctStudentCount):'%'+format(item.pct)}</strong>
             <span className="block text-slate-700">{item.text}</span>
           </li>)}
         </ul>

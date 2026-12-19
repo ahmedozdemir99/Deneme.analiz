@@ -47,6 +47,7 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
     })));
   },[state.students,state.exams,subject,grade,catalogBySubject]);
   const rows=useMemo(()=>exam?history.filter(h=>h.examId===exam.id):history,[exam,history]);
+  const groupRows=useMemo(()=>exam?rows:[...new Map(history.map(row=>[row.id,row])).values()],[exam,rows,history]);
   const expected = inScope.flatMap(s=>s.exams.filter(e=>e.examId===examId).map(e=>e.subjects[manualSubject]))
     .filter(s=>s.soru>0 && s.reported!==false);
   const max = expected.reduce((a,b)=>Math.max(a,b.soru),0);
@@ -104,6 +105,6 @@ export function GeneralOutcomeFollowup({state, lowerGrade, examId, classroom, su
       </div>}
     </details>}
     <OutcomeFeedback key={classroom} rows={rows} history={history} scope={`${grade}. sınıf`}
-      showParticipation initialSection={classroom==='ALL'?undefined:classroom} examName={exam?.name??'Tüm genel denemeler'} subjectLabel={s=>subjectMap[s].label}/>
+      groupRows={groupRows} groupExamName={exam?.name??'Her öğrencinin son tamamladığı deneme'} initialSection={classroom==='ALL'?undefined:classroom} examName={exam?.name??'Tüm genel denemeler'} subjectLabel={s=>subjectMap[s].label}/>
   </div>;
 }
