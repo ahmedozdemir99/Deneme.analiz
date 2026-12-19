@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import type { KazanimResult, SubjectKey } from '../types/exam';
-import { isMeasuredOutcome, outcomeKey, summarizeMeasuredOutcomes } from '../utils/outcomeFollowup';
+import { formatOutcomeParticipantSuccess, isMeasuredOutcome, outcomeKey, summarizeMeasuredOutcomes } from '../utils/outcomeFollowup';
 
 export type FeedbackRow={id:string; name:string; classroom:string; outcomes:KazanimResult[]; date?:string; examName?:string};
 export const outcomeField='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
@@ -65,7 +65,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
   const isGroupReport=selectedId===undefined;
   const participationLine=useParticipantRatio ? participantCount+' katılımcı' : '';
   const reportExamName=useParticipantRatio ? groupExamName??examName : examName;
-  const studentRatio=(correct:number)=>correct+'/'+participantCount;
+  const studentRatio=(correct:number)=>formatOutcomeParticipantSuccess(correct,participantCount);
   const groupLabel=section?'Şube':'Sınıf düzeyi';
   const lessonPriorities=isGroupReport?gaps.filter(item=>{
     if(seenSubjects.has(item.subject))return false;

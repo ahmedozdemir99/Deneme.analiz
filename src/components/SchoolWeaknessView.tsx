@@ -1,5 +1,5 @@
 import { GeneralOutcomeFollowup, type SaveGeneralOutcomes } from './GeneralOutcomeFollowup';
-import { summarizeSchoolOutcomes } from '../utils/outcomeFollowup';
+import { formatOutcomeParticipantSuccess, summarizeSchoolOutcomes } from '../utils/outcomeFollowup';
 import { examPresentation } from '../utils/examPresentation';
 import type { LowerGrade } from '../types/exam';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -184,7 +184,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                       </td>
                       <td className="px-4 py-2.5 text-slate-800">{k.text}</td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-bold text-slate-800 tabular-nums">
-                        {k.correctStudentCount}/{participantCount}
+                        {formatOutcomeParticipantSuccess(k.correctStudentCount, participantCount)}
                       </td>
                     </tr>
                   ))}
