@@ -158,7 +158,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
               {selectedExamId === 'ALL' ? ' · Her öğrencinin son tamamladığı deneme' : ''}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Başarı, doğru yanıtların ölçülen sorulara oranıdır. Boş bırakılan sorular sayılır; sonucu olmayanlar sayılmaz.
+              Bir kazanımda birden fazla soru varsa, o kazanımın tüm kayıtlı sorularını doğru yapan öğrenci sayılır.
             </p>
           </div>
 
@@ -173,8 +173,7 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                   <tr>
                     <th className="px-4 py-2.5">Ders</th>
                     <th className="px-4 py-2.5">Kazanım</th>
-                    <th className="px-3 py-2.5 text-right">Ölçülen / Katılan</th>
-                    <th className="px-4 py-2.5 text-right">Başarı</th>
+                    <th className="px-4 py-2.5 text-right">Doğru Yapan / Katılan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -184,22 +183,8 @@ export const SchoolWeaknessView: React.FC<SchoolWeaknessViewProps> = ({
                         {SUBJECT_MAP[k.subject].shortLabel}
                       </td>
                       <td className="px-4 py-2.5 text-slate-800">{k.text}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-slate-600 tabular-nums">
-                        {k.studentCount} / {participantCount}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-bold tabular-nums">
-                        <span
-                          className={
-                            k.pct < 35
-                              ? 'text-red-700'
-                              : k.pct < 60
-                              ? 'text-amber-700'
-                              : 'text-emerald-700'
-                          }
-                        >
-                          %{formatTrNumber(k.pct,1)}
-                        </span>
-                        <small className="block font-medium text-slate-600">{k.correct}/{k.total} doğru</small>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-bold text-slate-800 tabular-nums">
+                        {k.correctStudentCount}/{participantCount}
                       </td>
                     </tr>
                   ))}

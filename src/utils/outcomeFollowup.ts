@@ -12,15 +12,16 @@ export const isMeasuredOutcome = (k:KazanimResult) =>
   k.soru>0 && k.dogru>=0 && k.yanlis>=0 && k.bos>=0 && k.dogru+k.yanlis+k.bos===k.soru;
 
 export function summarizeMeasuredOutcomes(rows:Iterable<{id:string;outcomes:KazanimResult[]}>) {
-  const items = new Map<string,{key:string;subject:SubjectKey;text:string;total:number;correct:number;wrong:number;blank:number;students:Set<string>}>();
+  const items = new Map<string,{key:string;subject:SubjectKey;text:string;total:number;correct:number;wrong:number;blank:number;students:Map<string,boolean>}>();
   for (const row of rows) for (const k of row.outcomes) {
     if (!isMeasuredOutcome(k) || !k.text.trim()) continue;
     const key = k.subject+':'+outcomeKey(k.text);
-    const t = items.get(key) ?? {key,subject:k.subject,text:k.text,total:0,correct:0,wrong:0,blank:0,students:new Set<string>()};
-    t.total+=k.soru; t.correct+=k.dogru; t.wrong+=k.yanlis; t.blank+=k.bos; t.students.add(row.id);
+    const t = items.get(key) ?? {key,subject:k.subject,text:k.text,total:0,correct:0,wrong:0,blank:0,students:new Map<string,boolean>()};
+    t.total+=k.soru; t.correct+=k.dogru; t.wrong+=k.yanlis; t.blank+=k.bos;
+    t.students.set(row.id,(t.students.get(row.id)??true) && k.dogru===k.soru);
     items.set(key,t);
   }
-  return [...items.values()].map(({students,...t})=>({...t,studentCount:students.size,pct:100*t.correct/t.total}))
+  return [...items.values()].map(({students,...t})=>({...t,studentCount:students.size,correctStudentCount:[...students.values()].filter(Boolean).length,pct:100*t.correct/t.total}))
     .sort((a,b)=>a.pct-b.pct||b.total-a.total);
 }
 
@@ -33,7 +34,7 @@ export function summarizeSchoolOutcomes(state:ExamArchiveState, classroom:string
     if (!record) return [];
     return [{id:student.id,outcomes:record.kazanimlar.filter(k=>subject==='ALL'||k.subject===subject)}];
   });
-  return {participantCount:new Set(rows.map(r=>r.id)).size, outcomes:summarizeMeasuredOutcomes(rows)};
+  return {participantCount:new Set(rows.map(r=>r.id)).size, outcomes:summarizeMeasuredOutcomes(rows).sort((a,b)=>a.correctStudentCount-b.correctStudentCount || a.pct-b.pct)};
 }
 
 export function scopedOutcomeCatalog(grade: number, subject: SubjectKey, known: string[]) {
