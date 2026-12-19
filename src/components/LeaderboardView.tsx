@@ -119,6 +119,7 @@ type GeneralRankMetric =
   | 'delta_net';
 
 type MatrixViewMode = 'summary' | 'full_matrix';
+const RECENT_EXAM_COUNT = 5;
 type SortDirection = 'desc' | 'asc';
 
 export interface LeaderboardStudentRow {
@@ -184,6 +185,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const [generalMetric, setGeneralMetric] = useState<GeneralRankMetric>(lowerGrade ? 'avg_net' : 'avg_lgs');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [viewMode, setViewMode] = useState<MatrixViewMode>('summary');
+  const [examColumns, setExamColumns] = useState('recent');
   const [showChart, setShowChart] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
@@ -192,6 +194,17 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
     () => selectedExam ? [selectedExam] : [...state.exams].sort((a, b) => a.examOrder - b.examOrder),
     [state.exams, selectedExam]
   );
+
+  // Column visibility is presentation only; ranking, averages and export still use sortedExams.
+  const examOrdinals = new Map(sortedExams.map((exam, index) => [exam.id, index + 1]));
+  const singleColumn = examColumns.startsWith('exam:')
+    ? sortedExams.find(exam => exam.id === examColumns.slice(5))
+    : undefined;
+  const columnChoice = examColumns === 'all' ? 'all' : singleColumn ? examColumns : 'recent';
+  const visibleExams = selectedExam || columnChoice === 'all'
+    ? sortedExams
+    : singleColumn ? [singleColumn] : sortedExams.slice(-RECENT_EXAM_COUNT);
+  const tableViewKey = `${viewMode}:${selectedExam?.id ?? columnChoice}`;
 
   const metrics = selectedExam ? SINGLE_EXAM_METRICS : GENERAL_METRICS;
   const metric = selectedExam && !metrics.some(m => m.id === generalMetric)
@@ -842,6 +855,27 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         </section>
       )}
 
+      {!selectedExam && sortedExams.length > 1 && filteredRows.length > 0 && (
+        <div className={`flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 ${embedded ? 'order-4' : ''}`}>
+          <label className="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 sm:w-auto">
+            <span className="shrink-0">Deneme sütunları</span>
+            <select value={columnChoice} onChange={event => setExamColumns(event.currentTarget.value)}
+              className="min-h-10 w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 sm:w-64">
+              <option value="recent">Son 5 deneme</option>
+              <option value="all">Tümünü göster ({sortedExams.length})</option>
+              <optgroup label="Tek deneme seç">
+                {sortedExams.slice().reverse().map(exam => (
+                  <option key={exam.id} value={`exam:${exam.id}`}>{examOrdinals.get(exam.id)}. Deneme · {exam.name}</option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          <p className="text-xs text-slate-600" role="status">
+            {visibleExams.length} / {sortedExams.length} deneme gösteriliyor. Ortalamalar ve sıralama sütun seçiminden etkilenmez.
+          </p>
+        </div>
+      )}
+
       {/* Main Ranking Table */}
       {filteredRows.length === 0 ? (
         <div className={`rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 ${embedded ? "order-4" : ""}`}>
@@ -849,7 +883,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         </div>
       ) : viewMode === 'summary' ? (
         /* SUMMARY + EXPANDABLE PER-EXAM SUBJECT BREAKDOWN TABLE */
-        <RankingTableViewport embedded={embedded}>
+        <RankingTableViewport key={tableViewKey} embedded={embedded}>
           <table className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
               <tr>
@@ -913,14 +947,14 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     </th>
                   );
                 })}
-                {sortedExams.map((ex, idx) => (
+                {visibleExams.map((ex) => (
                   <th
                     key={ex.id}
                     className="min-w-[108px] border-l border-slate-200 bg-slate-100/70 px-3 py-2.5 text-right lg:px-2"
-                    title={`${idx + 1}. Deneme: ${ex.name} (${ex.examDate})`}
+                    title={`${examOrdinals.get(ex.id)}. Deneme: ${ex.name} (${ex.examDate})`}
                   >
                     <div className="font-bold text-slate-800">
-                      {selectedExam ? 'Seçili Deneme' : `${idx + 1}. Deneme`}
+                      {selectedExam ? 'Seçili Deneme' : `${examOrdinals.get(ex.id)}. Deneme`}
                       {activeSubjectMeta ? ` (${activeSubjectMeta.shortLabel})` : ''}
                     </div>
                     <div className="max-w-[100px] truncate text-[10px] font-normal text-slate-500 md:whitespace-normal md:wrap-break-word">
@@ -940,7 +974,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   4 +
                   (activeSubjectMeta ? 1 : 0) +
                   SUBJECT_LIST.length +
-                  sortedExams.length +
+                  visibleExams.length +
                   1;
 
                 return (
@@ -1080,7 +1114,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       })}
 
                       {/* Per-Exam Columns (1. Deneme, 2. Deneme, 3. Deneme, ...) */}
-                      {sortedExams.map((ex) => {
+                      {visibleExams.map((ex) => {
                         const rec = row.examMap.get(ex.id);
                         return (
                           <td
@@ -1178,12 +1212,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {sortedExams.map((ex, eIdx) => {
+                                {visibleExams.map((ex) => {
                                   const rec = row.examMap.get(ex.id);
                                   return (
                                     <tr key={ex.id} className={rec ? 'hover:bg-slate-50/60' : 'bg-slate-50/40 text-slate-400'}>
                                       <td className="px-3 py-2 font-semibold text-slate-800">
-                                        {eIdx + 1}. Deneme — {ex.name}
+                                        {examOrdinals.get(ex.id)}. Deneme — {ex.name}
                                         {!rec && (
                                           <span className="ml-2 text-[10px] font-medium text-amber-700">
                                             ({participationLabel(rawResults.get(row.student.id)?.get(ex.id), lowerGrade)} · ortalamaya dahil değil)
@@ -1281,7 +1315,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       {formatTrNumber(footerAverages.avgSubjectNets[s.key], 2)}
                     </td>
                   ))}
-                  {sortedExams.map((ex) => {
+                  {visibleExams.map((ex) => {
                     const exAvg = footerAverages.perExam.get(ex.id);
                     return (
                       <td
@@ -1317,7 +1351,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         </RankingTableViewport>
       ) : (
         /* FULL MULTI-EXAM SUBJECT MATRIX TABLE (ORTALAMA | 1. Deneme | 2. Deneme | 3. Deneme ...) */
-        <RankingTableViewport embedded={embedded}>
+        <RankingTableViewport key={tableViewKey} embedded={embedded}>
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold text-slate-700">
@@ -1339,7 +1373,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 >
                   {selectedExam ? "SEÇİLİ DENEME SONUÇLARI" : "GENEL ORTALAMA (Girdiği Deneme Sayısına Göre)"}
                 </th>
-                {!selectedExam && sortedExams.map((ex, idx) => (
+                {!selectedExam && visibleExams.map((ex, idx) => (
                   <th
                     key={ex.id}
                     colSpan={SUBJECT_LIST.length + 2}
@@ -1347,7 +1381,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       idx % 2 === 0 ? 'bg-slate-50 text-slate-800' : 'bg-indigo-50/50 text-indigo-900'
                     }`}
                   >
-                    {idx + 1}. DENEME — {ex.name}
+                    {examOrdinals.get(ex.id)}. DENEME — {ex.name}
                   </th>
                 ))}
               </tr>
@@ -1379,7 +1413,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   {pointShort}
                 </th>
 
-                {!selectedExam && sortedExams.map((ex) => (
+                {!selectedExam && visibleExams.map((ex) => (
                   <React.Fragment key={`sub_${ex.id}`}>
                     {SUBJECT_LIST.map((s) => (
                       <th
@@ -1455,7 +1489,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       {formatTrNumber(row.avgLgs, 2)}
                     </td>
 
-                    {!selectedExam && sortedExams.map((ex) => {
+                    {!selectedExam && visibleExams.map((ex) => {
                       const rec = row.examMap.get(ex.id);
                       return (
                         <React.Fragment key={`val_${ex.id}`}>
@@ -1514,7 +1548,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     {formatTrNumber(footerAverages.avgLgs, 2)}
                   </td>
 
-                  {!selectedExam && sortedExams.map((ex) => {
+                  {!selectedExam && visibleExams.map((ex) => {
                     const exAvg = footerAverages.perExam.get(ex.id);
                     return (
                       <React.Fragment key={`fex_${ex.id}`}>
