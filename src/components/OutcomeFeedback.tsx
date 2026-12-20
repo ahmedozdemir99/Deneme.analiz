@@ -1,6 +1,8 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KazanimResult, SubjectKey } from '../types/exam';
 import { formatOutcomeParticipantSuccess, isMeasuredOutcome, outcomeKey, summarizeMeasuredOutcomes } from '../utils/outcomeFollowup';
+
+import { outcomeColumns, type OutcomeReport } from '../utils/outcomeReport';
 
 export type FeedbackRow={id:string; name:string; classroom:string; outcomes:KazanimResult[]; date?:string; examName?:string};
 export const outcomeField='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
@@ -26,6 +28,11 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
   const setLimit=onRepeatLimitChange??setLocalLimit;
   const [draft,setDraft]=useState({recipientKey:'',text:''});
   const [status,setStatus]=useState('');
+  const [preparing,setPreparing]=useState(false);
+  const [pdfReady,setPdfReady]=useState<{key:string;file:File}|null>(null);
+  const currentReport=useRef('');
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [focus,setFocus]=useState('');
   const eligible=useMemo(()=>{
     const students=new Map<string,FeedbackRow>();
@@ -93,6 +100,35 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
       const t=timeline.get(label)??{correct:0,total:0};t.correct+=k.dogru;t.total+=k.soru;timeline.set(label,t);
     }
   }
+  const groupMap = new Map<SubjectKey, typeof gaps>();
+  for (const gap of gaps) {
+    const group = groupMap.get(gap.subject) ?? [];
+    group.push(gap);
+    groupMap.set(gap.subject, group);
+  }
+  const pdfReport: OutcomeReport = {
+    title: 'Kazanım geri bildirimi',
+    scopeLine: reportExamName + ' · ' + recipient + (participationLine ? ' · ' + participationLine : ''),
+    summary: `%${limit} altı · ${gaps.length} öncelikli / ${topics.length} ölçülen kazanım`,
+    participantRatio: useParticipantRatio,
+    groups: [...groupMap].map(([subject, group]) => ({
+      title: subjectLabel(subject) + ' · ' + group.length + ' kazanım',
+      rows: group.map(t => ({
+        text: t.text,
+        cells: useParticipantRatio ? ['%' + format(t.pct), t.correctStudentCount + '/' + participantCount]
+          : [t.correct + '/' + t.total, String(t.wrong), String(t.blank), '%' + format(t.pct)],
+      })),
+    })),
+    empty: 'Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.',
+    footer: [
+      ...(lessonPriorities.length ? [groupLabel + ' için tekrar önerisi: ' + classInstruction] : []),
+      ...(note.trim() ? ['Öğretmen notu: ' + note.trim()] : []),
+      'Ölçülmeyen kazanımlar bu rapora dahil değildir.',
+    ],
+  };
+  const pdfKey = JSON.stringify([recipientKey, pdfReport]);
+  currentReport.current = pdfKey;
+
   function print(){
     const win=window.open('','_blank');
     if(!win){setStatus('Yazdırma penceresi açılmadı. Metni kopyalayabilir veya indirebilirsiniz.');return;}
@@ -101,7 +137,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     doc.open();
     doc.write('<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>');
     doc.close();
-    doc.title='Kazanım geri bildirimi';
+    doc.title=pdfReport.title;
     const style=doc.createElement('style');
     style.textContent=`
       @page { size: A4 portrait; margin: 10mm; }
@@ -142,28 +178,23 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     doc.head.append(style);
     const header=doc.createElement('header');
     const heading=doc.createElement('h1');
-    heading.textContent='Kazanım geri bildirimi';
+    heading.textContent=pdfReport.title;
     const scopeLine=doc.createElement('p');
-    scopeLine.textContent=reportExamName + ' · ' + recipient + (participationLine?' · '+participationLine:'');
+    scopeLine.textContent=pdfReport.scopeLine;
     const summary=doc.createElement('p');
-    summary.textContent=`%${limit} altı · ${gaps.length} öncelikli / ${topics.length} ölçülen kazanım`;
+    summary.textContent=pdfReport.summary;
     header.append(heading,scopeLine,summary);
     doc.body.append(header);
 
-    if(gaps.length){
-      const groups=new Map<SubjectKey,typeof gaps>();
-      for(const topic of gaps){
-        const group=groups.get(topic.subject);
-        if(group) group.push(topic); else groups.set(topic.subject,[topic]);
-      }
+    if(pdfReport.groups.length){
       const frame=doc.createElement('div');
       frame.className='table-frame';
-      for(const [subject,group] of groups){
+      for(const group of pdfReport.groups){
         const table=doc.createElement('table');
         if(useParticipantRatio) table.className='group-print';
-        const labels=useParticipantRatio?['Kazanım','Başarı']:['Kazanım','Doğru / Toplam','Yanlış','Boş','Başarı'];
+        const {labels,widths:columnWidths}=outcomeColumns(pdfReport.participantRatio);
         const widths=doc.createElement('colgroup');
-        for(const width of useParticipantRatio?[78,22]:[57,13,10,8,12]){
+        for(const width of columnWidths){
           const col=doc.createElement('col');
           col.style.width=width+'%'; widths.append(col);
         }
@@ -173,7 +204,7 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
         titleRow.className='subject';
         const title=doc.createElement('th');
         title.colSpan=labels.length;
-        title.textContent=subjectLabel(subject) + ' · ' + group.length + ' kazanım';
+        title.textContent=group.title;
         titleRow.append(title);
         const head=heading.insertRow();
         for(const label of labels){
@@ -188,23 +219,23 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
           head.append(th);
         }
         const body=table.createTBody();
-        for(const topic of group){
+        for(const topic of group.rows){
           const row=body.insertRow();
           row.insertCell().textContent=topic.text;
           if(useParticipantRatio){
             const cell=row.insertCell();
             const percent=doc.createElement('span');
             percent.className='report-success-percent';
-            percent.textContent='%'+format(topic.pct);
+            percent.textContent=topic.cells[0];
             const count=doc.createElement('span');
             count.className='report-success-count';
-            count.textContent=topic.correctStudentCount+'/'+participantCount;
+            count.textContent=topic.cells[1];
             const pair=doc.createElement('span');
             pair.className='report-success-pair';
             pair.append(percent,count);
             cell.append(pair);
           }else{
-            for(const value of [topic.correct+'/'+topic.total,String(topic.wrong),String(topic.blank),'%'+format(topic.pct)]){
+            for(const value of topic.cells){
               row.insertCell().textContent=value;
             }
           }
@@ -214,24 +245,16 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
       doc.body.append(frame);
     }else{
       const empty=doc.createElement('p');
-      empty.textContent='Ölçülen kazanımlarda bu eşiğin altında bir sonuç yok.';
+      empty.textContent=pdfReport.empty;
       doc.body.append(empty);
     }
     const footer=doc.createElement('footer');
-    if(lessonPriorities.length){
-      const guidance=doc.createElement('p');
-      guidance.textContent=groupLabel+' için tekrar önerisi: '+classInstruction;
-      footer.append(guidance);
+    for(const text of pdfReport.footer){
+      const line=doc.createElement('p');
+      line.className='teacher-note';
+      line.textContent=text;
+      footer.append(line);
     }
-    if(note.trim()){
-      const teacherNote=doc.createElement('p');
-      teacherNote.className='teacher-note';
-      teacherNote.textContent='Öğretmen notu: '+note.trim();
-      footer.append(teacherNote);
-    }
-    const explanation=doc.createElement('p');
-    explanation.textContent='Ölçülmeyen kazanımlar bu rapora dahil değildir.';
-    footer.append(explanation);
     doc.body.append(footer);
     win.focus();
     win.requestAnimationFrame(()=>{if(!win.closed)win.print();});
@@ -246,20 +269,50 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
     if(value==='')onGroupScopeChange?.('ALL');
     else if(value.startsWith('section:'))onGroupScopeChange?.(value.slice(8));
   }
-  async function shareStudentFeedback(){
-    if(!selected)return;
-    const payload={title:'Kazanım geri bildirimi',text:report};
-    if(typeof navigator.share==='function' &&
-      (typeof navigator.canShare!=='function' || navigator.canShare(payload))){
+  function downloadPdf(file:File){
+    const url=URL.createObjectURL(file);
+    const link=document.createElement('a');
+    link.href=url;link.download=file.name;
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+  async function sharePdf(file:File){
+    const payload={title:pdfReport.title,files:[file]};
+    let canShareFile=false;
+    try{canShareFile=typeof navigator.share==='function' && navigator.canShare?.(payload)===true;}catch{/* Fall back to download. */}
+    if(canShareFile){
+      if(navigator.userActivation?.isActive===false){
+        setStatus('PDF hazır. Paylaşmak için düğmeye yeniden dokunun veya PDF’yi indirin.');
+        return;
+      }
       try{await navigator.share(payload);return;}
-      catch(error){if(error instanceof DOMException && error.name==='AbortError')return;}
+      catch(error){
+        if(error instanceof Error && error.name==='AbortError')return;
+        if(error instanceof Error && error.name==='NotAllowedError'){
+          setStatus('PDF hazır. Paylaşım açılmazsa PDF’yi indirin.');
+          return;
+        }
+      }
     }
+    downloadPdf(file);
+    setStatus('Bu tarayıcıda dosya paylaşımı açılamadığı için PDF indirildi.');
+  }
+  async function prepareShare(){
+    if(preparing)return;
+    setStatus('');
+    if(pdfReady?.key === pdfKey){await sharePdf(pdfReady.file);return;}
+    setPreparing(true);
     try{
-      await navigator.clipboard.writeText(report);
-      setStatus('Yalnızca seçili öğrencinin raporu kopyalandı. İstediğiniz mesaja yapıştırabilirsiniz.');
+      const {createOutcomeReportPdf}=await import('../utils/outcomeReportPdf');
+      const blob=await createOutcomeReportPdf(pdfReport);
+      if(!mounted.current || currentReport.current!==pdfKey)return;
+      const kind=selectedId!==undefined?'Ogrenci':section?section+'-Sube':'Sinif';
+      const file=new File([blob],`Kazanım-Raporu-${kind.replace(/[^\p{L}\p{N}.-]+/gu,'-')}.pdf`,{type:'application/pdf'});
+      setPdfReady({key:pdfKey,file});
+      await sharePdf(file);
     }catch{
-      setStatus('Paylaşım açılamadı. Metni indirebilir veya Yazdır / PDF ile kaydedebilirsiniz.');
-    }
+      if(mounted.current && currentReport.current===pdfKey)setStatus('PDF hazırlanamadı. Yazdır / PDF ile kaydedebilirsiniz.');
+    }finally{if(mounted.current)setPreparing(false);}
   }
   function download(){
     const url=URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}));
@@ -343,9 +396,14 @@ export function OutcomeFeedback({rows, history=emptyHistory, scope, examName, su
         <button type="button" className={button} onClick={download}>Metni indir</button>
         <button type="button" className={button} onClick={print}>Yazdır / PDF</button>
       </div>
-      {selected&&<button type="button" className={button+' w-full'} onClick={()=>void shareStudentFeedback()}>
-        Öğrenci raporunu paylaş
-      </button>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={button+' flex-1'} disabled={preparing} onClick={()=>void prepareShare()}>
+          {preparing?'PDF hazırlanıyor…':(selectedId!==undefined?'Öğrenci':section?'Şube':'Sınıf')+' raporunu paylaş (PDF)'}
+        </button>
+        {pdfReady?.key===pdfKey&&<button type="button" className={button+' flex-1'} onClick={()=>downloadPdf(pdfReady.file)}>
+          PDF’yi indir
+        </button>}
+      </div>
       {timeline.size>0&&<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer text-sm font-semibold">Denemelere göre gelişim</summary>
         <label className="block text-sm">Kazanım<select className={outcomeField} value={topic?.key??''} onChange={e=>setFocus(e.target.value)}>{topics.map(t=><option key={t.key} value={t.key}>{subjectLabel(t.subject)} · {t.text}</option>)}</select></label>
         <ul className="mt-2 text-sm">{[...timeline].sort(([a],[b])=>a.localeCompare(b,'tr')).map(([name,t])=><li key={name}>{name}: {t.correct}/{t.total} doğru (%{format(100*t.correct/t.total)})</li>)}</ul>
