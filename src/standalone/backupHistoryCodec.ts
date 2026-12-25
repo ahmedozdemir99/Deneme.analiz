@@ -32,7 +32,7 @@ export async function decodeBackupHistory(payload: string): Promise<string> {
       // The gzip trailer holds the uncompressed size, so check the budget before inflating.
       const size = new DataView(bytes.buffer).getUint32(bytes.length - 4, true);
       if (size > MAX_HISTORY_RAW_BYTES) throw new Error('history budget');
-      return new TextDecoder('utf-8', { fatal: true }).decode(pako.ungzip(bytes));
+      return pako.ungzip(bytes, { to: 'string' });
     }
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     const reader = stream.getReader();
