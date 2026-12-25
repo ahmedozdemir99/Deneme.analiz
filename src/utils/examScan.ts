@@ -27,8 +27,27 @@ function context(canvas: HTMLCanvasElement) {
   return ctx;
 }
 
+// createImageBitmap is missing or fails on some older phones and WebViews; <img> is the fallback.
+async function decodePhoto(file: File): Promise<ImageBitmap | HTMLImageElement> {
+  try {
+    return await createImageBitmap(file);
+  } catch {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image;
+    } catch {
+      throw new Error('Fotoğraf açılamadı. JPG veya PNG olarak yeniden çekip deneyin.');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
 export async function photoCanvas(file: File, rotation: Rotation, region: Region, maxEdge = 3200) {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decodePhoto(file);
   try {
     const sideways = rotation === 90 || rotation === 270;
     const width = sideways ? bitmap.height : bitmap.width;
@@ -45,7 +64,7 @@ export async function photoCanvas(file: File, rotation: Rotation, region: Region
     ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
     return canvas;
   } finally {
-    bitmap.close();
+    if ('close' in bitmap) bitmap.close();
   }
 }
 

@@ -2,8 +2,9 @@ import { reviewLowerPdfSections, sourceLowerGradeClass, requireLowerGradeBundle,
 import { combineNumberedPdfSessions } from './splitSessions';
 import { branchColumn, branchQuestionColumn, buildBranchResults, readBranchItems, validBranchColumns, type BranchTableColumn, type BranchItems, type BranchOptions, type BranchSourceRow } from './branchAnalysis';
 import { matchSubjectLabel as branchMatchSubjectLabel } from './examLabels';
-import * as pdfjsLib from 'pdfjs-dist';
-import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// Legacy build: the modern one needs APIs that older iOS Safari / Android WebViews lack.
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import {
   ExamMeta,
   ExamParticipants,

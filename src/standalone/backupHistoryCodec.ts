@@ -1,3 +1,5 @@
+import pako from 'pako';
+
 /**
  * The rolling history can use gzip without changing the active archive or Firestore rules.
  * Legacy uncompressed history is still read as-is. Files downloaded to a device stay plain JSON.
@@ -22,12 +24,16 @@ export async function encodeBackupHistory(json: string): Promise<string> {
 
 export async function decodeBackupHistory(payload: string): Promise<string> {
   if (!payload.startsWith(GZIP_PREFIX)) return payload;
-  if (typeof DecompressionStream === 'undefined') {
-    throw new Error('Bu sıkıştırılmış geçmiş kaydını açmak için tarayıcınızı güncelleyin. Güncel bulut arşivi değişmedi.');
-  }
   try {
     const b64 = payload.slice(GZIP_PREFIX.length);
     const bytes = Uint8Array.from(atob(b64), char => char.charCodeAt(0));
+    // Older phones have no DecompressionStream; a backup made on a newer one must still open there.
+    if (typeof DecompressionStream === 'undefined') {
+      // The gzip trailer holds the uncompressed size, so check the budget before inflating.
+      const size = new DataView(bytes.buffer).getUint32(bytes.length - 4, true);
+      if (size > MAX_HISTORY_RAW_BYTES) throw new Error('history budget');
+      return new TextDecoder('utf-8', { fatal: true }).decode(pako.ungzip(bytes));
+    }
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     const reader = stream.getReader();
     const decoder = new TextDecoder('utf-8', { fatal: true });
