@@ -150,3 +150,7 @@
   border-right: 2px solid #50637b;
 }
 .ranking-screen-grid > tfoot > tr > td { border-top: 1px solid #748ba4; background-color: #e7eff9; }
+
+/* Shared control alignment: consistent text centering and safe sizing on narrow screens. */
+:where(button, [role="button"], [role="tab"]) { box-sizing:border-box; min-width:0; max-width:100%; line-height:1.25; text-align:center; overflow-wrap:anywhere; vertical-align:middle; }
+:where(button, [role="button"], [role="tab"]) > svg { flex:0 0 auto; }
