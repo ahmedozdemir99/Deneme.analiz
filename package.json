@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:unit": "bun run tests/advanced-lower-grades.ts && bun run tests/attendance-regression.ts && bun run tests/backup-history-codec.ts && bun run tests/bounded-cloud-reads.ts && bun run tests/deneme-role-regression.ts && bun run tests/lower-grade-backup.ts && bun run tests/lower-grade-missing-branch.ts && bun run tests/outcome-followup.ts && bun run tests/zipgrade-optical.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
