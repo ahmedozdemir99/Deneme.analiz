@@ -150,10 +150,3 @@
   border-right: 2px solid #50637b;
 }
 .ranking-screen-grid > tfoot > tr > td { border-top: 1px solid #748ba4; background-color: #e7eff9; }
-
-/* Shared interface rhythm — preserves each app's own colors and typography. */
-:root{--ui-control-radius:12px;--ui-control-min-height:44px;--ui-control-gap:8px}
-button:focus-visible,a:focus-visible,[role="button"]:focus-visible,[role="tab"]:focus-visible{outline:2px solid var(--ui-focus-color,currentColor);outline-offset:3px}
-button:disabled,button[aria-disabled="true"]{cursor:not-allowed;opacity:.6}
-:where(nav a,nav button,[role="tab"]){min-height:var(--ui-control-min-height);min-width:0;padding-block:10px;border-radius:var(--ui-control-radius);line-height:1.25;text-align:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-@media(prefers-reduced-motion:no-preference){:where(button,a,[role="button"],[role="tab"]){transition-property:background-color,border-color,color,box-shadow,transform;transition-duration:160ms;transition-timing-function:ease}}
