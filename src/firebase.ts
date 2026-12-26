@@ -62,6 +62,7 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  // Avoid writing account identifiers and email addresses to browser logs.
+  console.error('Firestore Error:', { operationType, path, error: errInfo.error });
   throw new Error(JSON.stringify(errInfo));
 }
