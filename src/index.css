@@ -150,22 +150,3 @@
   border-right: 2px solid #50637b;
 }
 .ranking-screen-grid > tfoot > tr > td { border-top: 1px solid #748ba4; background-color: #e7eff9; }
-
-/* Unified accessible button baseline */
-button {
-  box-sizing: border-box;
-  font: inherit;
-  line-height: 1.25;
-  vertical-align: middle;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-button:focus-visible {
-  outline: 2px solid var(--button-focus, #6b967c);
-  outline-offset: 3px;
-}
-button:disabled,
-button[aria-disabled="true"] {
-  cursor: not-allowed;
-  opacity: .58;
-}
