@@ -425,7 +425,7 @@ export default function App() {
                 onClick={() => setScan({ loaded: true, open: true })}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 sm:w-auto py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
                 <ScanLine className="size-4" />
-                <span className="hidden sm:inline">Fotoğraftan PDF</span>
+                <span className="hidden sm:inline">Belge Tara</span>
                 <span className="sr-only">Tara</span>
               </button>
               <button

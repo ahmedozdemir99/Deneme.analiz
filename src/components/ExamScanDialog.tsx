@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, Download, ImagePlus, RotateCw, ScanLine, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, Crop, Download, ImagePlus, MoreHorizontal, RotateCw, ScanLine, Share2, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   applyAdjustments, canvasBlob, fingerprint, FULL_CORNERS,
   photoCanvas, rotateCorners, rotateRegion, similar, straighten, validCorners, WHOLE,
@@ -33,7 +33,7 @@ type PreviewMode = 'preview' | 'crop' | 'original';
 type PreviewFrame = { mode: PreviewMode; blob: Blob; width: number; height: number; landscape: boolean };
 const PREVIEW_EDGE = 975;
 const CLEAN_ADJUSTMENTS = { light: 0, contrast: 0, sharpness: 16 };
-const TONES: Array<[ScanTone, string]> = [['color', 'Temiz renkli'], ['gray', 'Gri ton'], ['mono', 'Siyah-beyaz'], ['original', 'Filtresiz']];
+const TONES: Array<[ScanTone, string]> = [['color', 'Sihirli renk'], ['gray', 'Gri'], ['mono', 'Siyah-beyaz'], ['original', 'Orijinal']];
 const PREVIEW_CACHE_SIZE = 10;
 
 const button = 'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-center text-xs font-semibold leading-tight text-slate-700 hover:bg-slate-50 disabled:opacity-40';
@@ -102,8 +102,7 @@ const cornerNames = ['Sol üst', 'Sağ üst', 'Sağ alt', 'Sol alt'];
 const hasManualCrop = (page: ScanPage) => page.aspect === 'a4' ||
   page.corners.some((point, index) => point.x !== FULL_CORNERS[index].x || point.y !== FULL_CORNERS[index].y);
 
-function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPage; cache: Map<string, PreviewFrame>; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onPage: (delta: -1 | 1) => void }) {
-  const [mode, setMode] = useState<PreviewMode>('preview');
+function CropPreview({ mode, page, cache, onChange, onAspect, onPage }: { mode: PreviewMode; page: ScanPage; cache: Map<string, PreviewFrame>; onChange: (corners: Corners) => void; onAspect: (aspect: PageAspect) => void; onPage: (delta: -1 | 1) => void }) {
   const [cornerFocus, setCornerFocus] = useState<number | null>(null);
   const [image, setImage] = useState<PreviewFrame | null>(null);
   const [previewError, setPreviewError] = useState('');
@@ -206,7 +205,6 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
 
   return <>
     {mode === 'crop' && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-      <span>Dört noktayı kâğıdın köşelerine getir. Yalnızca «Tam fotoğraf» düğmesi kırpmayı sıfırlar.</span>
       <button type="button" className={button} onClick={() => onAspect(page.aspect === 'a4' ? 'estimate' : 'a4')} aria-pressed={page.aspect === 'a4'}>A4 oranıyla düzelt</button>
     </div>}
     <div className={'flex min-h-44 justify-center rounded-xl bg-slate-200 ' + (mode === 'crop' ? 'p-6' : 'p-3 sm:p-4')}>
@@ -258,16 +256,8 @@ function CropPreview({ page, cache, onChange, onAspect, onPage }: { page: ScanPa
         </>}
       </div> : <p role={previewError ? 'alert' : 'status'} className="self-center text-sm text-slate-600">{previewError || 'Önizleme hazırlanıyor…'}</p>}
     </div>
-    <div role="group" aria-label="Önizleme seçenekleri"
-      className="grid grid-cols-2 items-stretch gap-2">
-      <button type="button" className={button} aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>PDF önizlemesi</button>
-      <button type="button" className={button} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>Kırpma köşeleri</button>
-      <button type="button" className={button} aria-pressed={mode === 'original'} onClick={() => setMode('original')}>Orijinal fotoğraf</button>
-      <span className="col-span-full text-xs font-medium text-blue-800">{hasManualCrop(page) ?
-        (page.cropSource === 'auto' ? 'Köşeler otomatik hizalandı. İstersen elle düzelt.' : 'Elle yapılan düzeltme korunuyor.') :
-        (page.tilt ? 'Eğiklik düzeltildi; kenarlar kesilmedi.' : 'Tam fotoğraf korunuyor. İstersen köşeleri elle ayarla.')}</span>
-    </div>
-
+    {mode === 'crop' && <p className="text-xs font-medium text-blue-800">{hasManualCrop(page) ?
+      (page.cropSource === 'auto' ? 'Köşeler otomatik bulundu.' : 'Elle yapılan düzeltme korunuyor.') : 'Noktaları kâğıdın köşelerine sürükle.'}</p>}
   </>;
 }
 
@@ -289,6 +279,10 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
   const [confirmClear, setConfirmClear] = useState(false);
   const [burst, setBurst] = useState(false);
   const [showWarp, setShowWarp] = useState(false);
+  const [view, setView] = useState<PreviewMode>('preview');
+  const [panel, setPanel] = useState<'adjust' | 'more'>();
+  const [searchable, setSearchable] = useState(false);
+  const [shareFile, setShareFile] = useState<File>();
   const [textPreview, setTextPreview] = useState<{ page: number; body: string } | null>(null);
   const active = pages.find(p => p.id === activeId) ?? pages[0];
   const activeIndex = active ? pages.indexOf(active) : -1;
@@ -328,6 +322,8 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       setConfirmClear(false);
       setBurst(false);
       setShowWarp(false);
+      setView('preview');
+      setPanel(undefined);
       setTextPreview(null);
     }
   }, [open]);
@@ -412,6 +408,21 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
       if (failed.length) messages.push(`Açılamayan dosyalar: ${failed.join(', ')}. JPEG, PNG veya WebP deneyin.`);
       setStatus({ text: messages.join(' '), error: failed.length > 0 });
     });
+  }
+
+  useEffect(() => setShareFile(undefined), [pages, name, compact, searchable]);
+
+  async function share(file: File) {
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      setShareFile(undefined);
+    } catch (error) {
+      const reason = (error as Error).name;
+      if (reason === 'AbortError') return;
+      // A long PDF build can use up the tap that permits sharing; ask for one more.
+      if (reason === 'NotAllowedError') setShareFile(file);
+      else throw error;
+    }
   }
 
   function update(id: number, fields: Partial<ScanPage>) {
@@ -544,7 +555,7 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
     });
   }
 
-  function download(searchable = false) {
+  function download(sharing = false) {
     void run(searchable ? 'Türkçe metin okuyucu hazırlanıyor…' : 'PDF hazırlanıyor…', async () => {
       if (!pages.length) return;
       if (repeatedNumbers) throw new Error('Aynı kitapçık numarasına sahip sayfaları kaldırın veya numaralarını düzeltin.');
@@ -567,16 +578,32 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
           return result.pdf;
         }));
       })() : await create();
-      downloadFile(file, searchable ? title.replace(/\.pdf$/i, '') + ' - aranabilir' : title, 'pdf');
+      const base = searchable ? title.replace(/\.pdf$/i, '') + ' - aranabilir' : title;
+      if (sharing) {
+        const named = new File([file], base.replace(/[<>:"/\\|?*]/g, '_').replace(/\.pdf$/i, '') + '.pdf', { type: 'application/pdf' });
+        if (navigator.canShare?.({ files: [named] })) {
+          setStatus({ text: 'PDF hazır.' });
+          await share(named);
+          return;
+        }
+      }
+      downloadFile(file, base, 'pdf');
       setStatus({ text: searchable
         ? (blanks ? `PDF indirildi. ${blanks} sayfada metin okunamadı; görseller korundu.` : `${pages.length} sayfalık aranabilir PDF hazır.`)
         : `${pages.length} sayfalık PDF hazır. İndirme başlatıldı.` });
     });
   }
 
+  const blocked = !!busy || !pages.length || repeatedNumbers || duplicates.size > 0;
+  const tool = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40';
+  const toolOn = tool + ' bg-blue-50 !text-blue-800';
+  const addTile = 'grid h-[4.75rem] w-14 shrink-0 place-content-center justify-items-center gap-1 rounded-lg border border-dashed border-blue-300 text-[11px] font-semibold text-blue-800';
+  const openCamera = () => { setPanel(undefined); setBurst(true); };
+
   return (
     <dialog ref={dialog} aria-labelledby="exam-scan-title" onCancel={event => {
       event.preventDefault();
+      if (burst) return;
       if (!operation.current) onClose();
     }} onKeyDown={event => {
       if (!(event.target instanceof HTMLElement) || event.target.closest('input, select, textarea, [data-crop-frame]')) return;
@@ -584,122 +611,137 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
         event.preventDefault();
         changePage(event.key === 'ArrowLeft' ? -1 : 1);
       }
-    }} className="m-auto max-h-[94dvh] w-[min(96vw,72rem)] max-w-none overflow-auto [scroll-padding-block:8rem_6rem] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55">
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
-        <div className="flex items-center justify-between gap-3 px-4 py-2 sm:px-5">
-          <div className="flex items-center gap-2">
-            <ScanLine className="size-5 text-blue-700" />
-            <h2 id="exam-scan-title" className="text-base font-extrabold">Fotoğraftan PDF</h2>
-          </div>
-          <button type="button" aria-label="Taramayı kapat" disabled={!!busy} className={iconButton + ' w-11'} onClick={onClose}><X className="size-4" /></button>
-        </div>
-        {active && <div className="mx-3 mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg bg-slate-100 p-1 sm:mx-5" aria-label="Kitap sayfası gezinme">
-          <button type="button" className={iconButton + ' w-11 justify-self-start sm:w-28'} disabled={!!busy || activeIndex <= 0}
-            aria-label="Önceki PDF sayfası" onClick={() => changePage(-1)}><ChevronLeft className="size-5" /><span className="hidden sm:inline">Önceki</span></button>
-          <p aria-live="polite" className="text-center text-sm font-extrabold">Sayfa {activeIndex + 1} / {pages.length}</p>
-          <button type="button" className={iconButton + ' w-11 justify-self-end sm:w-28'} disabled={!!busy || activeIndex >= pages.length - 1}
-            aria-label="Sonraki PDF sayfası" onClick={() => changePage(1)}><span className="hidden sm:inline">Sonraki</span><ChevronRight className="size-5" /></button>
-        </div>}
-      </header>
+    }} className="m-auto h-[100dvh] max-h-[100dvh] w-screen max-w-none overflow-auto border-0 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55 sm:h-auto sm:max-h-[94dvh] sm:w-[min(96vw,48rem)] sm:rounded-2xl">
+      <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => {
+        importFiles(Array.from(event.currentTarget.files ?? []));
+        event.currentTarget.value = '';
+      }} />
+      <input ref={gallery} type="file" accept="image/*" multiple className="hidden" onChange={event => {
+        importFiles(Array.from(event.currentTarget.files ?? []));
+        event.currentTarget.value = '';
+      }} />
+      {burst && open && <ScanBurstCamera onDone={files => { setBurst(false); importFiles(files); }}
+        onFallback={files => { setBurst(false); if (files.length) importFiles(files); else camera.current?.click(); }} />}
+      <div className="flex min-h-full flex-col">
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-2 py-1">
+          <button type="button" aria-label="Taramayı kapat" disabled={!!busy} className={iconButton + ' w-11 !border-0'} onClick={onClose}><X className="size-5" /></button>
+          <h2 id="exam-scan-title" className="flex items-center gap-1.5 text-sm font-extrabold"><ScanLine className="size-4 text-blue-700" /> Belge tara</h2>
+          {active ? <div className="flex items-center" aria-label="Sayfa gezinme">
+            <button type="button" className={iconButton + ' !border-0'} disabled={!!busy || activeIndex <= 0} aria-label="Önceki PDF sayfası" onClick={() => changePage(-1)}><ChevronLeft className="size-5" /></button>
+            <p aria-live="polite" className="text-xs font-bold">{activeIndex + 1}/{pages.length}</p>
+            <button type="button" className={iconButton + ' !border-0'} disabled={!!busy || activeIndex >= pages.length - 1} aria-label="Sonraki PDF sayfası" onClick={() => changePage(1)}><ChevronRight className="size-5" /></button>
+          </div> : <span className="w-11" />}
+        </header>
 
-      <div className="space-y-4 p-4 sm:p-5">
-        {active && open && <section className="mx-auto max-w-3xl" aria-label="Seçili PDF sayfasının önizlemesi">
-          <fieldset disabled={!!busy} className="space-y-2">
-            <CropPreview key={active.id} page={active} cache={previewCache.current} onChange={corners => update(active.id, { corners, cropSource: 'manual', tilt: 0, warp: NO_WARP })}
-              onAspect={aspect => update(active.id, { aspect, cropSource: 'manual', warp: NO_WARP })} onPage={changePage} />
-          </fieldset>
-        </section>}
-        <div role="group" aria-label="Fotoğraf ekleme seçenekleri" className="mx-auto grid max-w-3xl grid-cols-2 items-stretch gap-2">
-          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => {
-            importFiles(Array.from(event.currentTarget.files ?? []));
-            event.currentTarget.value = '';
-          }} />
-          <input ref={gallery} type="file" accept="image/*" multiple className="hidden" onChange={event => {
-            importFiles(Array.from(event.currentTarget.files ?? []));
-            event.currentTarget.value = '';
-          }} />
-          <button type="button" className={primary} disabled={!!busy} onClick={() => camera.current?.click()}><Camera className="size-4 shrink-0" /> Fotoğraf çek</button>
-          <button type="button" className={button} disabled={!!busy} onClick={() => gallery.current?.click()}><ImagePlus className="size-4 shrink-0" /> Fotoğraf ekle</button>
-          <button type="button" className={button + ' col-span-2'} disabled={!!busy || burst} onClick={() => setBurst(true)}>
-            <Camera className="size-4 shrink-0" /> Seri çekim
-          </button>
-          {burst && open && <ScanBurstCamera onDone={files => { setBurst(false); importFiles(files); }}
-            onFallback={files => { setBurst(false); if (files.length) importFiles(files); else camera.current?.click(); }} />}
-          <p className="col-span-2 text-xs text-slate-600">Dört köşe belirginse sayfa otomatik hizalanır; değilse tam fotoğraf korunur.</p>
-        </div>
-        {busy && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{busy}</p>}
-        {status && <p role={status.error ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${status.error ? 'bg-red-50 text-red-800' : 'bg-slate-100 text-slate-700'}`}>{status.text}</p>}
-        {!active ? <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
-          Deneme sayfalarını kamerayla çekin veya galeriden seçin. Fotoğraflar cihazınızda işlenir.
-        </div> : (
-          <div className="mx-auto max-w-3xl space-y-4">
-            <section className="space-y-3" aria-label="PDF sayfa sırası">
-              <div className="grid grid-cols-2 items-stretch gap-2">
-                <strong className="self-center text-sm">{pages.length} sayfa</strong>
-                <button type="button" className={button + ' !border-red-200 !text-red-700 hover:!bg-red-50'} disabled={!!busy}
-                  aria-expanded={confirmClear} aria-controls="scan-clear-confirm" onClick={() => setConfirmClear(value => !value)}>
-                  <Trash2 className="size-4 shrink-0" /> Tüm fotoğrafları temizle
-                </button>
-                <button type="button" className={button} disabled={!!busy} onClick={readNumbers}>Numaraları oku ve sırala</button>
-                <button type="button" className={button} disabled={!!busy || !pages.some(page => page.number)}
-                  onClick={() => setPages(sortByNumber(pages))}>Girilen numaralara göre sırala</button>
-              </div>
-              {confirmClear && <div id="scan-clear-confirm" role="group" aria-label="Tüm fotoğrafları temizleme onayı"
-                className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-950">
-                <p>Bu PDF taslağındaki {pages.length} sayfa kaldırılacak. Galerideki fotoğraflar ve indirilmiş PDF’ler silinmez.</p>
-                <div className="grid grid-cols-2 items-stretch gap-2">
-                  <button type="button" className={button} disabled={!!busy} onClick={() => setConfirmClear(false)}>Vazgeç</button>
-                  <button type="button" className={primary + ' !bg-red-700 hover:!bg-red-800'} disabled={!!busy} onClick={() => {
-                    if (operation.current) return;
-                    previewCache.current.clear();
-                    setPages([]);
-                    setActiveId(undefined);
-                    setConfirmClear(false);
-                    setStatus({ text: 'Tüm fotoğraflar PDF taslağından kaldırıldı.' });
-                  }}>Evet, tümünü temizle</button>
-                </div>
-              </div>}
-              {repeatedNumbers && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
-                Aynı kitapçık numarası birden fazla sayfada var. Numarayı düzeltin veya tekrar olan sayfayı kaldırın.
-              </p>}
-              {duplicates.size > 0 && <div className="space-y-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
-                <p>{duplicates.size} olası tekrar. İndirmeden önce işaretli sayfaları kontrol edin.</p>
-                <button type="button" className={button} disabled={!!busy} onClick={() => {
-                  setPages(pages.filter(page => !duplicates.has(page.id)));
-                  setStatus({ text: `${duplicates.size} işaretli sayfa kaldırıldı.` });
-                }}>İşaretli tekrarları kaldır</button>
-                {duplicates.has(active.id) &&
-                  <button type="button" className={button} disabled={!!busy} onClick={() => update(active.id, { reviewed: true })}>Seçili sayfa farklı</button>}
-              </div>}
-              <ol ref={rail} aria-label="Yatay sayfa şeridi" className="relative flex gap-2 overflow-x-auto overscroll-x-contain rounded-lg border border-slate-200 p-2">
-                {pages.map((page, index) => <li key={page.id} className="shrink-0">
-                  <button type="button" disabled={!!busy} onClick={() => selectPage(page.id)}
-                    aria-current={active.id === page.id ? 'page' : undefined}
-                    aria-label={`PDF sayfası ${index + 1}${page.number ? ', kitapçık ' + page.number : ''}${duplicates.has(page.id) ? ', olası tekrar' : ''}`}
-                    className={`relative grid w-[4.5rem] justify-items-center gap-1 rounded-lg border px-1 py-1 text-xs ${active.id === page.id ? 'border-blue-700 bg-blue-50 text-blue-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
-                    <Thumbnail page={page} />
-                    <span className="font-semibold">{index + 1}{duplicates.has(page.id) ? ' · !' : ''}</span>
-                  </button>
-                </li>)}
-              </ol>
-            </section>
-            <section className="space-y-3" aria-label="Seçili sayfayı düzenle">
-              <fieldset disabled={!!busy} className="space-y-3">
-                <div role="group" aria-label="Fotoğraf düzeltme araçları" className="grid grid-cols-2 items-stretch gap-2">
-                  <label className="col-span-2 flex items-center justify-between gap-2 text-xs font-semibold">Kitapçık numarası
-                    <input type="text" inputMode="numeric" maxLength={3} className="min-h-11 w-24 rounded-lg border border-slate-200 px-2 text-center"
-                      value={active.number} placeholder="Örn. 12" onChange={event => update(active.id, {
-                        number: event.target.value.replace(/\D/g, '').replace(/^0+/, ''),
-                      })} />
-                  </label>
-                  <button type="button" className={button} onClick={() => rotate(active)}><RotateCw className="size-4 shrink-0" /> 90° döndür</button>
+        <div className="flex-1 space-y-2 p-3">
+          {busy && <p role="status" className="rounded-lg bg-blue-50 p-2 text-xs text-blue-800">{busy}</p>}
+          {status && <p role={status.error ? 'alert' : 'status'} className={`rounded-lg p-2 text-xs ${status.error ? 'bg-red-50 text-red-800' : 'bg-slate-100 text-slate-700'}`}>{status.text}</p>}
+          {!active ? <div className="grid min-h-[60dvh] content-center justify-items-center gap-3 text-center sm:min-h-80">
+            <button type="button" disabled={!!busy} onClick={openCamera} className={primary + ' size-28 flex-col !rounded-full !text-sm'}><Camera className="size-8" /> Tara</button>
+            <button type="button" disabled={!!busy} onClick={() => gallery.current?.click()} className={button}><ImagePlus className="size-4" /> Galeriden seç</button>
+            <p className="text-xs text-slate-500">Fotoğraflar cihazında işlenir.</p>
+          </div> : <>
+            {open && <section aria-label="Seçili PDF sayfasının önizlemesi">
+              <fieldset disabled={!!busy} className="space-y-2">
+                <CropPreview key={active.id} mode={view} page={active} cache={previewCache.current} onChange={corners => update(active.id, { corners, cropSource: 'manual', tilt: 0, warp: NO_WARP })}
+                  onAspect={aspect => update(active.id, { aspect, cropSource: 'manual', warp: NO_WARP })} onPage={changePage} />
+                {view === 'crop' && <div className="grid grid-cols-3 gap-2">
+                  <button type="button" className={button} onClick={() => redetect(active)}>Otomatik bul</button>
                   <button type="button" className={button} onClick={() => restoreFullPhoto(active)}>Tam fotoğraf</button>
-                  <button type="button" className={button + ' col-span-2'} onClick={() => redetect(active)}>Köşeleri otomatik bul</button>
-                  <button type="button" className={button} aria-expanded={showWarp} onClick={() => setShowWarp(!showWarp)}>Kıvrım düzeltme</button>
+                  <button type="button" className={primary} onClick={() => setView('preview')}>Tamam</button>
+                </div>}
+              </fieldset>
+            </section>}
+            <ol ref={rail} aria-label="Yatay sayfa şeridi" className="relative flex gap-2 overflow-x-auto overscroll-x-contain py-1">
+              {pages.map((page, index) => <li key={page.id} className="shrink-0">
+                <button type="button" disabled={!!busy} onClick={() => selectPage(page.id)}
+                  aria-current={active.id === page.id ? 'page' : undefined}
+                  aria-label={`PDF sayfası ${index + 1}${page.number ? ', kitapçık ' + page.number : ''}${duplicates.has(page.id) ? ', olası tekrar' : ''}`}
+                  className={`grid w-14 justify-items-center rounded-lg border-2 p-0.5 text-[11px] font-semibold ${active.id === page.id ? 'border-blue-700 bg-blue-50 text-blue-900' : 'border-transparent bg-slate-50 text-slate-600'}`}>
+                  <Thumbnail page={page} />
+                  <span>{index + 1}{duplicates.has(page.id) ? ' · !' : ''}</span>
+                </button>
+              </li>)}
+              <li className="shrink-0"><button type="button" disabled={!!busy} className={addTile} onClick={openCamera}><Camera className="size-4" /> Tara</button></li>
+              <li className="shrink-0"><button type="button" disabled={!!busy} className={addTile} onClick={() => gallery.current?.click()}><ImagePlus className="size-4" /> Galeri</button></li>
+            </ol>
+            {repeatedNumbers && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950">Aynı kitapçık numarası birden fazla sayfada var. “Diğer” bölümünden düzelt.</p>}
+            {duplicates.size > 0 && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
+              <span className="mr-auto">{duplicates.size} olası tekrar</span>
+              <button type="button" className={button} disabled={!!busy} onClick={() => {
+                setPages(pages.filter(page => !duplicates.has(page.id)));
+                setStatus({ text: `${duplicates.size} işaretli sayfa kaldırıldı.` });
+              }}>Kaldır</button>
+              {duplicates.has(active.id) && <button type="button" className={button} disabled={!!busy} onClick={() => update(active.id, { reviewed: true })}>Farklı sayfa</button>}
+            </div>}
+            <fieldset disabled={!!busy} className="space-y-2">
+              <div role="group" aria-label="Belge filtresi" className="grid grid-cols-4 gap-1.5">
+                {TONES.map(([tone, label]) => <button key={tone} type="button" aria-pressed={active.tone === tone}
+                  className={(active.tone === tone ? primary : button) + ' !px-1'} onClick={() => update(active.id, {
+                    tone, adjustments: tone === 'original' ? { light: 0, contrast: 0, sharpness: 0 } : CLEAN_ADJUSTMENTS,
+                  })}>{label}</button>)}
+              </div>
+              <div role="group" aria-label="Sayfa araçları" className="grid grid-cols-5 gap-1">
+                <button type="button" className={view === 'crop' ? toolOn : tool} aria-pressed={view === 'crop'} onClick={() => { setPanel(undefined); setView(view === 'crop' ? 'preview' : 'crop'); }}><Crop className="size-5" /> Kırp</button>
+                <button type="button" className={tool} onClick={() => rotate(active)}><RotateCw className="size-5" /> Döndür</button>
+                <button type="button" className={panel === 'adjust' ? toolOn : tool} aria-expanded={panel === 'adjust'} onClick={() => setPanel(panel === 'adjust' ? undefined : 'adjust')}><SlidersHorizontal className="size-5" /> Ayar</button>
+                <button type="button" className={panel === 'more' ? toolOn : tool} aria-expanded={panel === 'more'} onClick={() => setPanel(panel === 'more' ? undefined : 'more')}><MoreHorizontal className="size-5" /> Diğer</button>
+                <button type="button" className={tool + ' !text-red-700'} aria-label={`${activeIndex + 1}. sayfayı kaldır`} onClick={() => {
+                  if (pages.length === 1) setConfirmClear(false);
+                  setActiveId(pages[activeIndex + 1]?.id ?? pages[activeIndex - 1]?.id);
+                  setPages(current => current.filter(item => item.id !== active.id));
+                }}><Trash2 className="size-5" /> Sil</button>
+              </div>
+              {panel === 'adjust' && <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                {([['light', 'Işık'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
+                  <label key={key} className="grid grid-cols-[5rem_1fr_2rem] items-center gap-2 text-xs font-medium">
+                    {label}<input type="range" min={0} max={100} value={active.adjustments[key]} onChange={event => update(active.id, {
+                      adjustments: { ...active.adjustments, [key]: Number(event.target.value) },
+                    })} /><span>{active.adjustments[key]}</span>
+                  </label>)}
+                {isUncropped(active.corners) && <label className="grid grid-cols-[5rem_1fr_2rem] items-center gap-2 text-xs font-medium">
+                  Eğiklik<input type="range" min={-10} max={10} step={.2} value={active.tilt}
+                    onChange={event => update(active.id, { tilt: Number(event.target.value), warp: NO_WARP })} /><span>{active.tilt.toLocaleString('tr-TR')}°</span>
+                </label>}
+                <button type="button" className={button + ' w-full'} onClick={() => {
+                  setPages(current => current.map(page => ({ ...page, adjustments: active.adjustments, tone: active.tone })));
+                  setTextPreview(null);
+                  setStatus({ text: 'Görüntü ayarları tüm sayfalara uygulandı.' });
+                }}>Tüm sayfalara uygula</button>
+              </div>}
+              {panel === 'more' && <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" className={button} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3" /> Öne al</button>
+                  <button type="button" className={button} disabled={activeIndex >= pages.length - 1} onClick={() => move(active.id, 1)}><ArrowDown className="size-3" /> Arkaya al</button>
                   <button type="button" className={button} onClick={() => readText(active)}>Metni oku (OCR)</button>
+                  <button type="button" className={button} aria-pressed={view === 'original'} onClick={() => setView(view === 'original' ? 'preview' : 'original')}>Ham fotoğraf</button>
+                  <button type="button" className={button} aria-expanded={showWarp} onClick={() => setShowWarp(!showWarp)}>Kıvrım düzeltme</button>
+                  <button type="button" className={button + ' !border-red-200 !text-red-700'} aria-expanded={confirmClear} onClick={() => setConfirmClear(value => !value)}>Tümünü temizle</button>
+                  <button type="button" className={button} onClick={readNumbers}>Numaraları oku, sırala</button>
+                  <button type="button" className={button} disabled={!pages.some(page => page.number)} onClick={() => setPages(sortByNumber(pages))}>Numaraya göre sırala</button>
                 </div>
-                {showWarp && <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-                  <p className="text-xs text-slate-700">Önce köşeleri hizala. Sonra çizgili sayfada Otomatik düzleştir’i dene veya ayarları elle yap.</p>
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold">Kitapçık numarası
+                  <input type="text" inputMode="numeric" maxLength={3} className="min-h-11 w-24 rounded-lg border border-slate-200 px-2 text-center"
+                    value={active.number} placeholder="Örn. 12" onChange={event => update(active.id, {
+                      number: event.target.value.replace(/\D/g, '').replace(/^0+/, ''),
+                    })} />
+                </label>
+                {confirmClear && <div role="group" aria-label="Tüm fotoğrafları temizleme onayı" className="space-y-2 rounded-lg bg-red-50 p-2 text-xs text-red-950">
+                  <p>{pages.length} sayfa taslaktan kaldırılacak. Galerin ve indirdiğin PDF’ler silinmez.</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" className={button} onClick={() => setConfirmClear(false)}>Vazgeç</button>
+                    <button type="button" className={primary + ' !bg-red-700'} onClick={() => {
+                      if (operation.current) return;
+                      previewCache.current.clear();
+                      setPages([]);
+                      setActiveId(undefined);
+                      setConfirmClear(false);
+                      setPanel(undefined);
+                      setStatus({ text: 'Tüm fotoğraflar PDF taslağından kaldırıldı.' });
+                    }}>Evet, temizle</button>
+                  </div>
+                </div>}
+                {showWarp && <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" className={primary} onClick={() => detectWarp(active)}>Otomatik düzleştir</button>
                     <button type="button" className={button} onClick={() => update(active.id, { warp: NO_WARP })}>Kıvrımı sıfırla</button>
@@ -713,65 +755,28 @@ export function ExamScanDialog({ open, onClose }: { open: boolean; onClose: () =
                       onChange={event => update(active.id, { warp: { ...active.warp, pinch: Number(event.target.value) } })} />
                   </label>
                 </div>}
-                {textPreview?.page === active.id && <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-                  <label className="block text-xs font-bold" htmlFor="scan-ocr-text">Sayfadan okunan Türkçe metin</label>
-                  <textarea id="scan-ocr-text" className="min-h-28 w-full rounded border border-slate-200 p-2 text-sm" value={textPreview.body} readOnly />
-                  <button type="button" className={button} disabled={!textPreview.body}
-                    onClick={() => downloadFile(new Blob([textPreview.body], { type: 'text/plain;charset=utf-8' }),
-                      (name.trim() || 'Deneme kitapçığı') + ' - sayfa ' + (activeIndex + 1), 'txt')}>Metni indir (.txt)</button>
-                  <p className="text-xs text-slate-600">El yazısı, formüller ve düşük kaliteli çekimlerde okuma hataları olabilir.</p>
-                </div>}
-                <div role="group" className="grid grid-cols-3 items-stretch gap-2" aria-label="Seçili sayfanın sırası">
-                  <button type="button" className={iconButton} disabled={activeIndex <= 0} onClick={() => move(active.id, -1)}><ArrowUp className="size-3 shrink-0" /> Sırada öne al</button>
-                  <button type="button" className={iconButton} disabled={activeIndex >= pages.length - 1} onClick={() => move(active.id, 1)}><ArrowDown className="size-3 shrink-0" /> Sırada arkaya al</button>
-                  <button type="button" className={iconButton} aria-label={`${activeIndex + 1}. sayfayı kaldır`} onClick={() => {
-                    if (pages.length === 1) setConfirmClear(false);
-                    setActiveId(pages[activeIndex + 1]?.id ?? pages[activeIndex - 1]?.id);
-                    setPages(current => current.filter(item => item.id !== active.id));
-                  }}><Trash2 className="size-4 shrink-0" /> Sayfayı kaldır</button>
-                </div>
-                <div role="group" aria-label="Belge filtresi" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {TONES.map(([tone, label]) => <button key={tone} type="button" aria-pressed={active.tone === tone}
-                    className={active.tone === tone ? primary : button} onClick={() => update(active.id, {
-                      tone, adjustments: tone === 'original' ? { light: 0, contrast: 0, sharpness: 0 } : CLEAN_ADJUSTMENTS,
-                    })}>{label}</button>)}
-                </div>
-                {isUncropped(active.corners) && <label className="flex flex-col gap-1 text-xs font-medium">
-                  İnce hizalama · {active.tilt.toLocaleString('tr-TR')}°
-                  <input type="range" min={-10} max={10} step={.2} value={active.tilt}
-                    onChange={event => update(active.id, { tilt: Number(event.target.value), warp: NO_WARP })} />
-                </label>}
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {([['light', 'Işık dengeleme'], ['contrast', 'Kontrast'], ['sharpness', 'Netlik']] as const).map(([key, label]) =>
-                    <label key={key} className="flex flex-col gap-1 text-xs font-medium">
-                      {label} · {active.adjustments[key]}
-                      <input type="range" min={0} max={100} value={active.adjustments[key]} onChange={event => update(active.id, {
-                        adjustments: { ...active.adjustments, [key]: Number(event.target.value) },
-                      })} />
-                    </label>)}
-                </div>
-                <button type="button" className={button} onClick={() => {
-                  setPages(current => current.map(page => ({ ...page, adjustments: active.adjustments, tone: active.tone })));
-                  setTextPreview(null);
-                  setStatus({ text: 'Görüntü ayarları tüm sayfalara uygulandı.' });
-                }}>Ayarları tüm sayfalara uygula</button>
-              </fieldset>
-            </section>
+              </div>}
+              {textPreview?.page === active.id && <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                <label className="block text-xs font-bold" htmlFor="scan-ocr-text">Sayfadan okunan metin</label>
+                <textarea id="scan-ocr-text" className="min-h-28 w-full rounded border border-slate-200 p-2 text-sm" value={textPreview.body} readOnly />
+                <button type="button" className={button} disabled={!textPreview.body}
+                  onClick={() => downloadFile(new Blob([textPreview.body], { type: 'text/plain;charset=utf-8' }),
+                    (name.trim() || 'Deneme kitapçığı') + ' - sayfa ' + (activeIndex + 1), 'txt')}>Metni indir (.txt)</button>
+              </div>}
+            </fieldset>
+          </>}
+        </div>
+        {active && <div className="sticky bottom-0 z-10 space-y-1.5 border-t border-slate-200 bg-white px-3 py-2">
+          <input aria-label="PDF adı" className="min-h-10 w-full rounded-lg border border-slate-200 px-3 text-sm" value={name} disabled={!!busy} onChange={event => setName(event.target.value)} />
+          <div className="flex gap-4 text-xs font-medium">
+            <label className="flex min-h-8 items-center gap-1.5"><input type="checkbox" checked={compact} disabled={!!busy} onChange={event => setCompact(event.target.checked)} /> Küçük dosya</label>
+            <label className="flex min-h-8 items-center gap-1.5"><input type="checkbox" checked={searchable} disabled={!!busy} onChange={event => setSearchable(event.target.checked)} /> Aranabilir (OCR)</label>
           </div>
-        )}
-      </div>
-      <div className="sticky bottom-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-5">
-        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium">
-          PDF adı
-          <input className="min-h-11 w-full rounded-lg border border-slate-200 px-3" value={name} disabled={!!busy} onChange={event => setName(event.target.value)} />
-        </label>
-        <label className="col-span-2 row-start-2 flex min-h-8 items-center gap-2 text-xs font-medium">
-          <input type="checkbox" checked={compact} onChange={event => setCompact(event.target.checked)} disabled={!!busy} />
-          Daha küçük PDF (paylaşım için)
-        </label>
-        <button type="button" className={primary} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0} onClick={() => download()}><Download className="size-4 shrink-0" /> PDF indir</button>
-        <button type="button" className={button + ' col-span-2'} disabled={!!busy || !pages.length || repeatedNumbers || duplicates.size > 0}
-          onClick={() => download(true)}>Aranabilir PDF indir (Türkçe OCR)</button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={button} disabled={blocked} onClick={() => shareFile ? void share(shareFile) : download(true)}><Share2 className="size-4" /> {shareFile ? 'Şimdi paylaş' : 'Paylaş'}</button>
+            <button type="button" className={primary} disabled={blocked} onClick={() => download()}><Download className="size-4" /> PDF indir</button>
+          </div>
+        </div>}
       </div>
     </dialog>
   );
