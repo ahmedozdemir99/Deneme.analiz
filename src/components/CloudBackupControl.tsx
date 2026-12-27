@@ -197,7 +197,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
             )}
             <button
               type="button"
-              onClick={() => void cloud.backupNow()
+              onClick={() => void cloud.backupNow()}
               disabled={isBusy || isOffline}
               className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
             >
