@@ -419,6 +419,8 @@ export default function App() {
                 cloud={cloud}
                 examCount={archive.exams.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.exams.length, 0)}
                 studentCount={archive.students.length + Object.values(archive.lowerGrades ?? {}).reduce((sum, item) => sum + item.students.length, 0)}
+                archive={archive}
+                canExportSummary={!!googleUser && (role === 'teacher' || role === 'admin')}
               />
               <PWAInstallButton />
               <button type="button"
