@@ -32,6 +32,50 @@ export function formatBackupTime(date: Date | null): string {
   });
 }
 
+function exportDenemeSummary(archive: ExamArchiveState): void {
+  const exams = [...archive.exams, ...Object.values(archive.lowerGrades ?? {}).flatMap(item => item?.exams ?? [])];
+  const students = [...archive.students, ...Object.values(archive.lowerGrades ?? {}).flatMap(item => item?.students ?? [])];
+  const subjectKeys = ['turkce', 'tarih', 'din', 'ingilizce', 'matematik', 'fen'] as const;
+  const records = exams.map(exam => {
+    const participants = students.flatMap(student => student.exams.filter(result => result.examId === exam.id));
+    const subjectNetAverages = Object.fromEntries(subjectKeys.map(key => {
+      const scores = participants
+        .map(result => result.subjects[key]?.net)
+        .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+      const average = scores.length
+        ? Number((scores.reduce((sum, value) => sum + value, 0) / scores.length).toFixed(2))
+        : null;
+      return [key, average];
+    }));
+    return {
+      id: exam.id,
+      type: 'education.exam-summary',
+      privacy: 'general',
+      data: {
+        examName: exam.name,
+        examDate: exam.examDate,
+        participantCount: participants.length,
+        subjectNetAverages,
+      },
+    };
+  });
+  const payload = {
+    protocol: 'dijital-evren.bridge',
+    version: 1,
+    appId: 'deneme-analiz',
+    requestId: `deneme-${Date.now().toString(36)}`,
+    exportedAt: new Date().toISOString(),
+    records,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'deneme-analiz-ozet-aktarim-v1.json';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
   cloud,
   examCount,
@@ -151,44 +195,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
             {canExportSummary && (
               <button
                 type="button"
-                onClick={() => {
-                  const exams = [...archive.exams, ...Object.values(archive.lowerGrades ?? {}).flatMap(item => item?.exams ?? [])];
-                  const students = [...archive.students, ...Object.values(archive.lowerGrades ?? {}).flatMap(item => item?.students ?? [])];
-                  const records = exams.map(exam => {
-                    const participants = students.flatMap(student => student.exams.filter(result => result.examId === exam.id));
-                    const subjectKeys = ['turkce', 'tarih', 'din', 'ingilizce', 'matematik', 'fen'] as const;
-                    const subjectAverages = Object.fromEntries(subjectKeys.map(key => {
-                      const scores = participants.map(result => result.subjects[key]?.net).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
-                      return [key, scores.length ? Number((scores.reduce((sum, value) => sum + value, 0) / scores.length).toFixed(2)) : null];
-                    }));
-                    return {
-                      id: exam.id,
-                      type: 'education.exam-summary',
-                      privacy: 'general',
-                      data: {
-                        examName: exam.name,
-                        examDate: exam.examDate,
-                        participantCount: participants.length,
-                        subjectNetAverages: subjectAverages,
-                      },
-                    };
-                  });
-                  const payload = {
-                    protocol: 'dijital-evren.bridge',
-                    version: 1,
-                    appId: 'deneme-analiz',
-                    requestId: `deneme-${Date.now().toString(36)}`,
-                    exportedAt: new Date().toISOString(),
-                    records,
-                  };
-                  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-                  const url = URL.createObjectURL(blob);
-                  const link = document.createElement('a');
-                  link.href = url;
-                  link.download = 'deneme-analiz-ozet-aktarim-v1.json';
-                  link.click();
-                  URL.revokeObjectURL(url);
-                }}
+                onClick={() => exportDenemeSummary(archive)}
                 className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 text-xs font-semibold text-teal-800 hover:bg-teal-100"
               >
                 <Download className="h-3.5 w-3.5" />
