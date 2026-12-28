@@ -1399,7 +1399,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 key={student.id}
                 type="button"
                 onClick={() => onSelectStudent(student.id)}
-                className="flex w-full items-center justify-between px-5 py-2.5 text-left transition-colors hover:bg-slate-50"
+                className="flex w-full items-center justify-between gap-3 px-5 py-2.5 !text-left transition-colors hover:bg-slate-50"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span
@@ -1448,7 +1448,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   key={student.id}
                   type="button"
                   onClick={() => onSelectStudent(student.id)}
-                  className="flex w-full items-center justify-between px-5 py-2.5 text-left transition-colors hover:bg-slate-50"
+                  className="flex w-full items-center justify-between gap-3 px-5 py-2.5 !text-left transition-colors hover:bg-slate-50"
                 >
                   <div>
                     <div className="text-sm font-semibold text-slate-900">{student.name}</div>
