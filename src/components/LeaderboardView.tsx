@@ -600,7 +600,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <option value="all">Genel ortalama · Tüm deneme sütunları ({availableExams.length})</option>
               <optgroup label="Tek denemeye göre sırala">
                 {availableExams.slice().reverse().map(exam => (
-                  <option key={exam.id} value={`exam:${exam.id}`}>{examOrdinals.get(exam.id)}. Deneme · {exam.name}</option>
+                  <option key={exam.id} value={`exam:${exam.id}`}>{exam.name}-D{examOrdinals.get(exam.id)}</option>
                 ))}
               </optgroup>
             </select>
