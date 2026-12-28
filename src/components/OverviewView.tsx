@@ -4,6 +4,7 @@ import React, { useId, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
   BarChart,
+  ReferenceLine,
   Bar,
   LineChart,
   Line,
@@ -45,10 +46,8 @@ import {
 import { ChartKind, ChartTypeSelector, VIVID_PALETTE } from './ChartTypeSelector';
 import { exportSchoolArchiveToExcel } from '../utils/excelHandler';
 
-const PROGRESS_EXAM_COLORS = [
-  '#2563EB', '#7C3AED', '#047857', '#C2410C', '#BE185D',
-  '#0E7490', '#A16207', '#B91C1C', '#4338CA', '#4D7C0F',
-] as const;
+// One colour per series, the same in every chart type and in the legend.
+const SERIES = { sonraki: '#2563EB', onceki: '#EA580C', genel: '#047857', okulOrt: '#B91C1C' } as const;
 
 const PROGRESS_SUBJECT_COLORS = {
   turkce: '#1D4ED8',
@@ -266,12 +265,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     }));
   }, [activeExam, compareExam, lowerGrade, SUBJECT_LIST]);
 
+  const schoolMean = classChartMetric === 'avgLgs' ? activeExam?.schoolAvgLgs : activeExam?.schoolAvgToplamNet;
   const examTrendData = useMemo(() => {
     return sortedExams.map((ex, idx) => ({
       id: ex.id,
       name: `D${idx + 1}`,
       fullName: ex.name,
-      examColor: PROGRESS_EXAM_COLORS[idx % PROGRESS_EXAM_COLORS.length],
       okulLgs: ex.schoolAvgLgs ?? null,
       genelLgs: ex.generalAvgLgs ?? null,
       okulNet: ex.schoolAvgToplamNet ?? null,
@@ -300,7 +299,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           { key: 'genelNet', label: 'Genel Toplam Net', color: '#A16207' },
         ] as const).filter((s) => s.key === 'okulNet' || examTrendData.some((exam) => exam[s.key] != null));
   const trendExam = examTrendData.find((ex) => ex.id === trendExamId) ?? examTrendData.at(-1);
-  const colorTrendBarsByExam = trendChartType === 'bar' && trendMode !== 'subjects';
   const showTrendPointValues = trendMode !== 'subjects' && trendChartType !== 'bar';
   const pairedTrendLabels = showTrendPointValues && trendSeries.length > 1;
   const trendMinWidth = Math.max(260, (pairedTrendLabels ? 126 : showTrendPointValues ? 80 : 48) + examTrendData.length * (
@@ -677,10 +675,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               })}
               {classRows.length === 0 && <li className="text-slate-600">Bu denemede şube verisi yok.</li>}
             </ul>
-          ) : <div className="h-68 w-full">
+          ) : <>
+          {schoolMean !== undefined && (
+            <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-700">
+              {classChartType !== 'pie' && <span aria-hidden="true" className="w-5 border-t-2 border-dashed" style={{ borderColor: SERIES.okulOrt }} />}
+              Okul ortalaması: {formatTrNumber(schoolMean, 2)}
+            </p>
+          )}
+          <div className="h-68 w-full">
             <ResponsiveContainer width="100%" height="100%">
               {classChartType === 'bar' ? (
                 <BarChart data={classRows} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
+                  {schoolMean !== undefined && <ReferenceLine y={schoolMean} stroke={SERIES.okulOrt} strokeDasharray="5 4" strokeWidth={2} ifOverflow="extendDomain" />}
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="sinif" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
@@ -701,6 +707,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   layout="vertical"
                   margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
                 >
+                  {schoolMean !== undefined && <ReferenceLine x={schoolMean} stroke={SERIES.okulOrt} strokeDasharray="5 4" strokeWidth={2} ifOverflow="extendDomain" />}
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
                   <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis type="category" dataKey="sinif" width={42} tick={{ fontSize: 11, fill: '#334155' }} />
@@ -722,6 +729,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </BarChart>
               ) : classChartType === 'line' ? (
                 <LineChart data={classRows} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                  {schoolMean !== undefined && <ReferenceLine y={schoolMean} stroke={SERIES.okulOrt} strokeDasharray="5 4" strokeWidth={2} ifOverflow="extendDomain" />}
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis dataKey="sinif" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
@@ -748,6 +756,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <stop offset="95%" stopColor="#06B6D4" stopOpacity={0.05} />
                     </linearGradient>
                   </defs>
+                  {schoolMean !== undefined && <ReferenceLine y={schoolMean} stroke={SERIES.okulOrt} strokeDasharray="5 4" strokeWidth={2} ifOverflow="extendDomain" />}
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis dataKey="sinif" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
@@ -792,7 +801,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </PieChart>
               )}
             </ResponsiveContainer>
-          </div>}
+          </div></>}
         </section>
 
         {/* Chart 2: Subject Comparison (Colorful + Selectable Chart Types) */}
@@ -828,54 +837,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <CartesianGrid strokeDasharray="3 3" stroke="#CBD5E1" vertical={false} />
                   <XAxis dataKey="ders" interval={0} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
                   <YAxis width={28} tick={{ fontSize: 11, fill: '#475569' }} />
-                  <Legend content={
-                    <ul className="flex flex-wrap justify-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-700">
-                      {[
-                        { label: compareExam ? 'Sonraki Deneme' : 'Okul Ort. Net', opacity: 1 },
-                        ...(compareExam ? [{ label: 'Önceki Deneme', opacity: 0.55 }] : []),
-                        { label: 'Genel Ort. Net', opacity: 0.22 },
-                      ].map(({ label, opacity }) => (
-                        <li key={label} className="flex items-center gap-1.5">
-                          <span className="relative h-2.5 w-2.5 shrink-0 rounded-sm border border-slate-600" aria-hidden="true">
-                            <span className="absolute inset-0 bg-slate-700" style={{ opacity }} />
-                          </span>
-                          {label}
-                        </li>
-                      ))}
-                    </ul>
-                  } />
-                  <Bar
-                    dataKey="sonrakiOrt"
-                    name={compareExam ? 'Sonraki Deneme' : 'Okul Ort. Net'}
-                    radius={[5, 5, 0, 0]}
-                  >
-                    {subjectChartData.map((entry) => (
-                      <Cell key={entry.ders} fill={entry.color} />
-                    ))}
+                  <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
+                  <Bar dataKey="sonrakiOrt" name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'} fill={SERIES.sonraki} radius={[5, 5, 0, 0]}>
                     <LabelList dataKey="sonrakiOrt" content={<ClassBarValue />} />
                   </Bar>
                   {compareExam && (
-                    <Bar
-                      dataKey="oncekiOrt"
-                      name="Önceki Deneme"
-                      fillOpacity={0.55}
-                      radius={[5, 5, 0, 0]}
-                    >
-                      {subjectChartData.map((entry) => (
-                        <Cell key={entry.ders} fill={entry.color} stroke={entry.color} />
-                      ))}
+                    <Bar dataKey="oncekiOrt" name="Önceki Deneme" fill={SERIES.onceki} radius={[5, 5, 0, 0]}>
                       <LabelList dataKey="oncekiOrt" content={<ClassBarValue />} />
                     </Bar>
                   )}
-                  <Bar
-                    dataKey="genelOrt"
-                    name="Genel Ort. Net"
-                    fillOpacity={0.22}
-                    radius={[5, 5, 0, 0]}
-                  >
-                    {subjectChartData.map((entry) => (
-                      <Cell key={entry.ders} fill={entry.color} stroke={entry.color} />
-                    ))}
+                  <Bar dataKey="genelOrt" name="Genel Ort." fill={SERIES.genel} radius={[5, 5, 0, 0]}>
                     <LabelList dataKey="genelOrt" content={<ClassBarValue />} />
                   </Bar>
                 </BarChart>
@@ -894,24 +865,24 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <Radar
                     name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
                     dataKey="sonrakiOrt"
-                    stroke="#2563EB"
-                    fill="#3B82F6"
+                    stroke={SERIES.sonraki}
+                    fill={SERIES.sonraki}
                     fillOpacity={0.35}
                   />
                   {compareExam && (
                     <Radar
                       name="Önceki Deneme"
                       dataKey="oncekiOrt"
-                      stroke="#EA580C"
-                      fill="#FB923C"
+                      stroke={SERIES.onceki}
+                      fill={SERIES.onceki}
                       fillOpacity={0.28}
                     />
                   )}
                   <Radar
                     name="Genel Ort."
                     dataKey="genelOrt"
-                    stroke="#10B981"
-                    fill="#34D399"
+                    stroke={SERIES.genel}
+                    fill={SERIES.genel}
                     fillOpacity={0.2}
                   />
                 </RadarChart>
@@ -932,7 +903,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     type="monotone"
                     dataKey="sonrakiOrt"
                     name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
-                    stroke="#2563EB"
+                    stroke={SERIES.sonraki}
                     strokeWidth={3}
                     dot={{ r: 5 }}
                   />
@@ -941,7 +912,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       type="monotone"
                       dataKey="oncekiOrt"
                       name="Önceki Deneme"
-                      stroke="#F97316"
+                      stroke={SERIES.onceki}
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
                     />
@@ -950,7 +921,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     type="monotone"
                     dataKey="genelOrt"
                     name="Genel Ort."
-                    stroke="#10B981"
+                    stroke={SERIES.genel}
                     strokeWidth={2.5}
                     strokeDasharray="4 4"
                     dot={{ r: 4 }}
@@ -973,8 +944,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     type="monotone"
                     dataKey="sonrakiOrt"
                     name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
-                    stroke="#2563EB"
-                    fill="#3B82F6"
+                    stroke={SERIES.sonraki}
+                    fill={SERIES.sonraki}
                     fillOpacity={0.3}
                     strokeWidth={2.5}
                   />
@@ -983,8 +954,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       type="monotone"
                       dataKey="oncekiOrt"
                       name="Önceki Deneme"
-                      stroke="#F97316"
-                      fill="#FB923C"
+                      stroke={SERIES.onceki}
+                      fill={SERIES.onceki}
                       fillOpacity={0.22}
                       strokeWidth={2}
                     />
@@ -993,8 +964,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     type="monotone"
                     dataKey="genelOrt"
                     name="Genel Ort."
-                    stroke="#10B981"
-                    fill="#34D399"
+                    stroke={SERIES.genel}
+                    fill={SERIES.genel}
                     fillOpacity={0.18}
                     strokeWidth={2}
                   />
@@ -1027,6 +998,31 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </PieChart>
               )}
             </ResponsiveContainer>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table aria-label="Ders net ortalamaları" className="w-full text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-slate-200">
+                  <th scope="col" className="py-1.5 text-left font-semibold text-slate-600">Ders</th>
+                  <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.sonraki }}>{compareExam ? 'Sonraki' : 'Okul Ort.'}</th>
+                  {compareExam && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.onceki }}>Önceki</th>}
+                  <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.genel }}>Genel Ort.</th>
+                </tr>
+              </thead>
+              <tbody>
+                {subjectChartData.map((row) => (
+                  <tr key={row.ders} className="border-b border-slate-100">
+                    <th scope="row" className="py-1.5 text-left font-medium text-slate-700">{row.dersAd}</th>
+                    <td className="py-1.5 text-right">{Number.isFinite(row.sonrakiOrt) ? formatTrNumber(row.sonrakiOrt, 2) : '—'}</td>
+                    {compareExam && <td className="py-1.5 text-right">{row.oncekiOrt != null && Number.isFinite(row.oncekiOrt) ? formatTrNumber(row.oncekiOrt, 2) : '—'}</td>}
+                    <td className="py-1.5 text-right">{row.genelOrt != null ? formatTrNumber(row.genelOrt, 2) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {subjectChartData.every((row) => row.genelOrt == null) && (
+              <p className="mt-1 text-[11px] text-slate-500">Bu denemenin kaydında genel ortalama yok.</p>
+            )}
           </div>
         </section>
       </div>
@@ -1096,28 +1092,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <XAxis dataKey="name" interval={0}
                 padding={showTrendPointValues ? { left: 4, right: 4 } : undefined} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
               <YAxis width={36} tick={{ fontSize: 11, fill: '#475569' }} />
-              {colorTrendBarsByExam ? (
-                <Legend content={
-                  <p className="pt-1 text-center text-[11px] text-slate-600">
-                    {trendSeries.length === 1
-                      ? `${trendSeries[0].label} · Renkler denemeleri gösterir`
-                      : 'Renkler denemeleri gösterir · Koyu: Okul · Açık: Genel'}
-                  </p>
-                } />
-              ) : (
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-              )}
+              <Legend itemSorter={null} wrapperStyle={{ fontSize: '11px' }} />
               {trendSeries.map(({ key, label, color }, index) =>
                 trendChartType === 'bar' ? (
                   <Bar key={key} dataKey={key} name={label} fill={color} maxBarSize={40} radius={[4, 4, 0, 0]}>
-                    {colorTrendBarsByExam && examTrendData.map((exam) => (
-                      <Cell
-                        key={exam.id}
-                        fill={exam.examColor}
-                        fillOpacity={index === 0 ? 1 : 0.32}
-                        stroke={index === 0 ? undefined : exam.examColor}
-                      />
-                    ))}
                     <LabelList dataKey={key} content={<ClassBarValue />} />
                   </Bar>
                 ) : trendChartType === 'line' ? (
@@ -1162,7 +1140,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               {trendSeries.map(({ key, label, color }) => (
                 <div key={key} className="flex items-baseline gap-1.5">
                   <dt className="text-slate-600">{label}</dt>
-                  <dd className="font-bold tabular-nums" style={{ color: colorTrendBarsByExam ? trendExam.examColor : color }}>{formatTrNumber(trendExam[key] ?? undefined, 2)}</dd>
+                  <dd className="font-bold tabular-nums" style={{ color }}>{formatTrNumber(trendExam[key] ?? undefined, 2)}</dd>
                 </div>
               ))}
             </dl>

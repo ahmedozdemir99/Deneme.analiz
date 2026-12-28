@@ -252,7 +252,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
             ? [{ label: 'Okul Ort.', deger: latest.toplam.kurumOrt, color: COMPARE_SCHOOL }]
             : []),
           ...(latest.toplam.genelOrt !== undefined
-            ? [{ label: 'Genel Ort.', deger: latest.toplam.genelOrt, color: COMPARE_PREVIOUS }]
+            ? [{ label: 'Genel Ort.', deger: latest.toplam.genelOrt, color: COMPARE_GENERAL }]
             : []),
         ]
       : [
@@ -261,7 +261,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
             ? [{ label: 'Okul Ort.', deger: latest.okulOrtPuan, color: COMPARE_SCHOOL }]
             : []),
           ...(latest.genelOrtPuan !== undefined
-            ? [{ label: 'Genel Ort.', deger: latest.genelOrtPuan, color: COMPARE_PREVIOUS }]
+            ? [{ label: 'Genel Ort.', deger: latest.genelOrtPuan, color: COMPARE_GENERAL }]
             : []),
         ];
 
@@ -1211,7 +1211,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                         <Bar
                           dataKey={trendMetric === 'net' ? 'genelNet' : 'genelLgs'}
                           name="Genel Ort."
-                          fill={COMPARE_PREVIOUS}
+                          fill={COMPARE_GENERAL}
                           radius={[4, 4, 0, 0]} label={StudentBarValue}
                         />
                       </>
@@ -1260,7 +1260,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'genelNet' : 'genelLgs'}
                           name="Genel Ort."
-                          stroke={COMPARE_PREVIOUS}
+                          stroke={COMPARE_GENERAL}
                           strokeWidth={2}
                           strokeDasharray="3 3"
                           dot={{ r: 3 }}
@@ -1313,8 +1313,8 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                           type="monotone"
                           dataKey={trendMetric === 'net' ? 'genelNet' : 'genelLgs'}
                           name="Genel Ort."
-                          stroke={COMPARE_PREVIOUS}
-                          fill={COMPARE_PREVIOUS}
+                          stroke={COMPARE_GENERAL}
+                          fill={COMPARE_GENERAL}
                           fillOpacity={0.14}
                           strokeWidth={2}
                         />
@@ -1426,12 +1426,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     name={compareBase ? 'Sonraki Deneme' : 'Öğrenci Net'}
                     fill={STUDENT_NET}
                     radius={[4, 4, 0, 0]} label={StudentBarValue}
-                  >
-                    {!compareBase &&
-                      subjectCompareData.map((entry) => (
-                        <Cell key={entry.ders} fill={entry.color} />
-                      ))}
-                  </Bar>
+                  />
                   {compareBase && (
                     <Bar
                       dataKey="oncekiDeneme"
@@ -1472,6 +1467,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     fill={COMPARE_SCHOOL}
                     fillOpacity={0.2}
                   />
+                  {subjectCompareData.some(d => d.genelOrt !== null) && <Radar name="Genel Ort." dataKey="genelOrt" stroke={COMPARE_GENERAL} fill={COMPARE_GENERAL} fillOpacity={0.12} />}
                 </RadarChart>
               ) : subjectChartType === 'line' ? (
                 <LineChart accessibilityLayer={false} data={subjectCompareData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
@@ -1555,6 +1551,7 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     fillOpacity={0.18}
                     strokeWidth={2}
                   />
+                  {subjectCompareData.some(d => d.genelOrt !== null) && <Area type="monotone" dataKey="genelOrt" name="Genel Ort." stroke={COMPARE_GENERAL} fill={COMPARE_GENERAL} fillOpacity={0.12} strokeWidth={2} />}
                 </AreaChart>
               ) : (
                 <PieChart accessibilityLayer={false}>
