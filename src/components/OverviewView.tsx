@@ -266,6 +266,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }, [activeExam, compareExam, lowerGrade, SUBJECT_LIST]);
 
   const schoolMean = classChartMetric === 'avgLgs' ? activeExam?.schoolAvgLgs : activeExam?.schoolAvgToplamNet;
+  const hasGeneral = subjectChartData.some((row) => row.genelOrt != null);
   const examTrendData = useMemo(() => {
     return sortedExams.map((ex, idx) => ({
       id: ex.id,
@@ -846,9 +847,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <LabelList dataKey="oncekiOrt" content={<ClassBarValue />} />
                     </Bar>
                   )}
-                  <Bar dataKey="genelOrt" name="Genel Ort." fill={SERIES.genel} radius={[5, 5, 0, 0]}>
-                    <LabelList dataKey="genelOrt" content={<ClassBarValue />} />
-                  </Bar>
+                  {hasGeneral && (
+                    <Bar dataKey="genelOrt" name="Genel Ort." fill={SERIES.genel} radius={[5, 5, 0, 0]}>
+                      <LabelList dataKey="genelOrt" content={<ClassBarValue />} />
+                    </Bar>
+                  )}
                 </BarChart>
               ) : subjectChartType === 'radar' ? (
                 <RadarChart data={subjectChartData} cx="50%" cy="50%" outerRadius="72%">
@@ -878,13 +881,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       fillOpacity={0.28}
                     />
                   )}
-                  <Radar
+                  {hasGeneral && <Radar
                     name="Genel Ort."
                     dataKey="genelOrt"
                     stroke={SERIES.genel}
                     fill={SERIES.genel}
                     fillOpacity={0.2}
-                  />
+                  />}
                 </RadarChart>
               ) : subjectChartType === 'line' ? (
                 <LineChart data={subjectChartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
@@ -917,7 +920,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       dot={{ r: 4 }}
                     />
                   )}
-                  <Line
+                  {hasGeneral && <Line
                     type="monotone"
                     dataKey="genelOrt"
                     name="Genel Ort."
@@ -925,7 +928,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     strokeWidth={2.5}
                     strokeDasharray="4 4"
                     dot={{ r: 4 }}
-                  />
+                  />}
                 </LineChart>
               ) : subjectChartType === 'area' ? (
                 <AreaChart data={subjectChartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
@@ -960,7 +963,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       strokeWidth={2}
                     />
                   )}
-                  <Area
+                  {hasGeneral && <Area
                     type="monotone"
                     dataKey="genelOrt"
                     name="Genel Ort."
@@ -968,7 +971,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     fill={SERIES.genel}
                     fillOpacity={0.18}
                     strokeWidth={2}
-                  />
+                  />}
                 </AreaChart>
               ) : (
                 <PieChart>
@@ -1006,7 +1009,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <th scope="col" className="py-1.5 text-left font-semibold text-slate-600">Ders</th>
                   <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.sonraki }}>{compareExam ? 'Sonraki' : 'Okul Ort.'}</th>
                   {compareExam && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.onceki }}>Önceki</th>}
-                  <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.genel }}>Genel Ort.</th>
+                  {hasGeneral && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.genel }}>Genel Ort.</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1015,13 +1018,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     <th scope="row" className="py-1.5 text-left font-medium text-slate-700">{row.dersAd}</th>
                     <td className="py-1.5 text-right">{Number.isFinite(row.sonrakiOrt) ? formatTrNumber(row.sonrakiOrt, 2) : '—'}</td>
                     {compareExam && <td className="py-1.5 text-right">{row.oncekiOrt != null && Number.isFinite(row.oncekiOrt) ? formatTrNumber(row.oncekiOrt, 2) : '—'}</td>}
-                    <td className="py-1.5 text-right">{row.genelOrt != null ? formatTrNumber(row.genelOrt, 2) : '—'}</td>
+                    {hasGeneral && <td className="py-1.5 text-right">{row.genelOrt != null ? formatTrNumber(row.genelOrt, 2) : '—'}</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
-            {subjectChartData.every((row) => row.genelOrt == null) && (
-              <p className="mt-1 text-[11px] text-slate-500">Bu denemenin kaydında genel ortalama yok.</p>
+            {!hasGeneral && (
+              <p className="mt-1 text-[11px] text-slate-500">Bu denemenin yüklenen dosyasında genel ortalama okunamadı.</p>
             )}
           </div>
         </section>

@@ -65,6 +65,23 @@ export function participationLabel(rec: StudentExamRecord | undefined, lowerGrad
   return status === 'complete' ? (lowerGrade ? 'Sonuç var' : 'İki oturum') : 'Sonuç kaydı yok';
 }
 
+/**
+ * The publisher's population averages are shown as printed on the result sheets;
+ * unlike school and class averages they cannot be recalculated here.
+ */
+function generalAverages(ex: ExamArchiveState['exams'][number], records: StudentExamRecord[]) {
+  const first = (values: (number | undefined)[]) => values.find((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const nets = Object.fromEntries(SUBJECT_LIST.flatMap(s => {
+    const value = first([ex.generalSubjectNets?.[s.key], ...records.map(r => r.subjects[s.key]?.genelOrt)]);
+    return value === undefined ? [] : [[s.key, value]];
+  }));
+  return {
+    generalAvgLgs: first([ex.generalAvgLgs, ...records.map(r => r.genelOrtPuan)]),
+    generalAvgToplamNet: first([ex.generalAvgToplamNet, ...records.map(r => r.toplam.genelOrt)]),
+    generalSubjectNets: Object.keys(nets).length ? nets : undefined,
+  };
+}
+
 /** Build an analysis-only projection; never modify or delete archived records. */
 export function buildAnalysisState(state: ExamArchiveState, lowerGrade?: LowerGrade): ExamArchiveState {
   const ids = new Set(state.exams.map(ex => ex.id));
@@ -80,8 +97,7 @@ export function buildAnalysisState(state: ExamArchiveState, lowerGrade?: LowerGr
       schoolAvgLgs: mean(records.filter(r => hasReportedLgsScore(r.lgsPuan)), r => r.lgsPuan),
       schoolAvgToplamNet: mean(records, r => r.toplam.net),
       schoolSubjectNets: Object.fromEntries(SUBJECT_LIST.map(s => [s.key, mean(lowerGrade ? records.filter(r => r.subjects[s.key].reported !== false) : records, r => r.subjects[s.key].net)])),
-      // External population averages cannot be verified against the attendance rule.
-      generalAvgLgs: undefined, generalAvgToplamNet: undefined, generalSubjectNets: undefined,
+      ...generalAverages(ex, state.students.flatMap(s => s.exams.filter(r => r.examId === ex.id))),
     };
   });
   const projected = students.map(student => ({
@@ -93,10 +109,10 @@ export function buildAnalysisState(state: ExamArchiveState, lowerGrade?: LowerGr
         lowerGrade ? r.toplam.net > record.toplam.net : r.lgsPuan > record.lgsPuan).length;
       const subjects = { ...record.subjects };
       for (const s of SUBJECT_LIST) {
-        subjects[s.key] = { ...subjects[s.key], sinifOrt: mean(lowerGrade ? group.filter(r => r.subjects[s.key].reported !== false) : group, r => r.subjects[s.key].net), kurumOrt: mean(lowerGrade ? school.filter(r => r.subjects[s.key].reported !== false) : school, r => r.subjects[s.key].net), genelOrt: undefined };
+        subjects[s.key] = { ...subjects[s.key], sinifOrt: mean(lowerGrade ? group.filter(r => r.subjects[s.key].reported !== false) : group, r => r.subjects[s.key].net), kurumOrt: mean(lowerGrade ? school.filter(r => r.subjects[s.key].reported !== false) : school, r => r.subjects[s.key].net) };
       }
-      return { ...record, subjects, okulOrtPuan: mean(school.filter(r => hasReportedLgsScore(r.lgsPuan)), r => r.lgsPuan), genelOrtPuan: undefined,
-        toplam: { ...record.toplam, sinifOrt: mean(group, r => r.toplam.net), kurumOrt: mean(school, r => r.toplam.net), genelOrt: undefined },
+      return { ...record, subjects, okulOrtPuan: mean(school.filter(r => hasReportedLgsScore(r.lgsPuan)), r => r.lgsPuan),
+        toplam: { ...record.toplam, sinifOrt: mean(group, r => r.toplam.net), kurumOrt: mean(school, r => r.toplam.net) },
         dereceler: { sinif: rank(group), okul: rank(school) },
         katilimlar: { sinif: group.length, okul: school.length },
       };

@@ -48,3 +48,11 @@ assert.deepEqual(gradesFromChunks(parts.map(chunk => ({ id: chunk.id, data: chun
 assert.deepEqual(readArchiveJson(makeArchiveJson({ exams: [], students: [], lowerGrades: scopes }, [])).state.lowerGrades, scopes);
 assert.throws(() => validateLowerGrades({5: {...grade, branchExams: [{...branch, results:[{...branch.results[0], classroom:'8-A'}]}]}}), /geçersiz/);
 console.log('Separate grades, publisher scores, rules, course gaps, and branch backup verified.');
+
+// Publisher averages stay visible in analysis, from the exam or its result sheets.
+const withGeneral = buildAnalysisState({ exams: [meta], students: [{ ...a, exams: [{ ...result, genelOrtPuan: 300,
+  subjects: { ...result.subjects, turkce: { ...score, genelOrt: 4.5 } } }] }] }, 5);
+assert.equal(withGeneral.exams[0].generalAvgLgs, 300);
+assert.equal(withGeneral.exams[0].generalSubjectNets?.turkce, 4.5);
+assert.equal(withGeneral.students[0].exams[0].subjects.turkce.genelOrt, 4.5);
+assert.equal(projected.exams[0].generalSubjectNets, undefined);
