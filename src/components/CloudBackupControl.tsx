@@ -208,7 +208,7 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               disabled={isBusy || isOffline}
               className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
             >
-              {isBusy ? (
+              {cloud.syncStatus === 'syncing' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <CloudUpload className="h-3.5 w-3.5" />
@@ -222,7 +222,11 @@ export const CloudBackupControl: React.FC<CloudBackupControlProps> = ({
               disabled={isBusy}
               className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#881337] bg-[#881337] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#6b102b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#881337] disabled:opacity-50"
             >
-              <CloudDownload className="h-3.5 w-3.5" />
+              {cloud.syncStatus === 'hydrating' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CloudDownload className="h-3.5 w-3.5" />
+              )}
               Buluttan Geri Yükle
             </button>
             <p className="text-[11px] leading-relaxed text-slate-600">Ortak arşiv için, denemeyi yükleyen cihaz önce Buluta Yedekle’yi seçmeli.</p>
