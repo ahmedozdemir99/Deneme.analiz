@@ -267,6 +267,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const schoolMean = classChartMetric === 'avgLgs' ? activeExam?.schoolAvgLgs : activeExam?.schoolAvgToplamNet;
   const hasGeneral = subjectChartData.some((row) => row.genelOrt != null);
+  // Yeşil seri: dosyada genel ortalama varsa o, yoksa tüm denemelerin okul ortalaması.
+  const greenData = useMemo(() => subjectChartData.map((row, i) => {
+    const key = SUBJECT_LIST[i].key;
+    const nets = sortedExams
+      .map((ex) => ex.schoolSubjectNets?.[key])
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    const archiveMean = nets.length > 1 ? nets.reduce((a, b) => a + b, 0) / nets.length : null;
+    return { ...row, yesilOrt: hasGeneral ? row.genelOrt : archiveMean };
+  }), [subjectChartData, sortedExams, hasGeneral, SUBJECT_LIST]);
+  const hasGreen = greenData.some((row) => row.yesilOrt != null);
+  const greenName = hasGeneral ? 'Genel Ort.' : 'Tüm Den. Ort.';
   const examTrendData = useMemo(() => {
     return sortedExams.map((ex, idx) => ({
       id: ex.id,
@@ -814,8 +825,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </h2>
               <p className="text-xs text-slate-500">
                 {compareExam
-                  ? `${compareExam.name} vs ${activeExam?.name} ve Genel Ortalama`
-                  : 'Okul ders ortalamaları vs. Genel Ortalama'}
+                  ? `${compareExam.name} vs ${activeExam?.name} ve ${hasGeneral ? 'Genel Ortalama' : 'Tüm Denemeler Ortalaması'}`
+                  : `Okul ders ortalamaları vs. ${hasGeneral ? 'Genel Ortalama' : 'Tüm Denemeler Ortalaması'}`}
               </p>
             </div>
             <ChartTypeSelector
@@ -829,7 +840,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <ResponsiveContainer width="100%" height="100%" minWidth={subjectChartType === 'bar' ? 312 : undefined}>
               {subjectChartType === 'bar' ? (
                 <BarChart
-                  data={subjectChartData}
+                  data={greenData}
                   margin={{ top: 8, right: 6, left: 0, bottom: 4 }}
                   barGap={2}
                   barCategoryGap="9%"
@@ -847,14 +858,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <LabelList dataKey="oncekiOrt" content={<ClassBarValue />} />
                     </Bar>
                   )}
-                  {hasGeneral && (
-                    <Bar dataKey="genelOrt" name="Genel Ort." fill={SERIES.genel} radius={[5, 5, 0, 0]}>
-                      <LabelList dataKey="genelOrt" content={<ClassBarValue />} />
+                  {hasGreen && (
+                    <Bar dataKey="yesilOrt" name={greenName} fill={SERIES.genel} radius={[5, 5, 0, 0]}>
+                      <LabelList dataKey="yesilOrt" content={<ClassBarValue />} />
                     </Bar>
                   )}
                 </BarChart>
               ) : subjectChartType === 'radar' ? (
-                <RadarChart data={subjectChartData} cx="50%" cy="50%" outerRadius="72%">
+                <RadarChart data={greenData} cx="50%" cy="50%" outerRadius="72%">
                   <PolarGrid stroke="#CBD5E1" />
                   <PolarAngleAxis dataKey="ders" tick={{ fontSize: 11, fill: '#334155' }} />
                   <PolarRadiusAxis tick={{ fontSize: 10, fill: '#64748B' }} />
@@ -881,16 +892,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       fillOpacity={0.28}
                     />
                   )}
-                  {hasGeneral && <Radar
-                    name="Genel Ort."
-                    dataKey="genelOrt"
+                  {hasGreen && <Radar
+                    name={greenName}
+                    dataKey="yesilOrt"
                     stroke={SERIES.genel}
                     fill={SERIES.genel}
                     fillOpacity={0.2}
                   />}
                 </RadarChart>
               ) : subjectChartType === 'line' ? (
-                <LineChart data={subjectChartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                <LineChart data={greenData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
@@ -920,10 +931,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       dot={{ r: 4 }}
                     />
                   )}
-                  {hasGeneral && <Line
+                  {hasGreen && <Line
                     type="monotone"
-                    dataKey="genelOrt"
-                    name="Genel Ort."
+                    dataKey="yesilOrt"
+                    name={greenName}
                     stroke={SERIES.genel}
                     strokeWidth={2.5}
                     strokeDasharray="4 4"
@@ -931,7 +942,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   />}
                 </LineChart>
               ) : subjectChartType === 'area' ? (
-                <AreaChart data={subjectChartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                <AreaChart data={greenData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
@@ -963,10 +974,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       strokeWidth={2}
                     />
                   )}
-                  {hasGeneral && <Area
+                  {hasGreen && <Area
                     type="monotone"
-                    dataKey="genelOrt"
-                    name="Genel Ort."
+                    dataKey="yesilOrt"
+                    name={greenName}
                     stroke={SERIES.genel}
                     fill={SERIES.genel}
                     fillOpacity={0.18}
@@ -1009,22 +1020,24 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <th scope="col" className="py-1.5 text-left font-semibold text-slate-600">Ders</th>
                   <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.sonraki }}>{compareExam ? 'Sonraki' : 'Okul Ort.'}</th>
                   {compareExam && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.onceki }}>Önceki</th>}
-                  {hasGeneral && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.genel }}>Genel Ort.</th>}
+                  {hasGreen && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.genel }}>{greenName}</th>}
                 </tr>
               </thead>
               <tbody>
-                {subjectChartData.map((row) => (
+                {greenData.map((row) => (
                   <tr key={row.ders} className="border-b border-slate-100">
                     <th scope="row" className="py-1.5 text-left font-medium text-slate-700">{row.dersAd}</th>
                     <td className="py-1.5 text-right">{Number.isFinite(row.sonrakiOrt) ? formatTrNumber(row.sonrakiOrt, 2) : '—'}</td>
                     {compareExam && <td className="py-1.5 text-right">{row.oncekiOrt != null && Number.isFinite(row.oncekiOrt) ? formatTrNumber(row.oncekiOrt, 2) : '—'}</td>}
-                    {hasGeneral && <td className="py-1.5 text-right">{row.genelOrt != null ? formatTrNumber(row.genelOrt, 2) : '—'}</td>}
+                    {hasGreen && <td className="py-1.5 text-right">{row.yesilOrt != null ? formatTrNumber(row.yesilOrt, 2) : '—'}</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
             {!hasGeneral && (
-              <p className="mt-1 text-[11px] text-slate-500">Bu denemenin yüklenen dosyasında genel ortalama okunamadı.</p>
+              <p className="mt-1 text-[11px] text-slate-500">{hasGreen
+                  ? `Dosyada genel ortalama okunamadı; yeşil değer arşivdeki ${sortedExams.length} denemenin okul ortalamasıdır.`
+                  : 'Bu denemenin yüklenen dosyasında genel ortalama okunamadı.'}</p>
             )}
           </div>
         </section>
