@@ -1421,12 +1421,6 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
                   <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
-                  <Bar
-                    dataKey="sonrakiDeneme"
-                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci Net'}
-                    fill={STUDENT_NET}
-                    radius={[4, 4, 0, 0]} label={StudentBarValue}
-                  />
                   {compareBase && (
                     <Bar
                       dataKey="oncekiDeneme"
@@ -1437,6 +1431,12 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   )}
                   {subjectCompareData.some(d => d.okulOrt !== null) && <Bar dataKey="okulOrt" name="Okul Ort." fill={COMPARE_SCHOOL} radius={[4, 4, 0, 0]} label={StudentBarValue} />}
                   {subjectCompareData.some(d => d.genelOrt !== null) && <Bar dataKey="genelOrt" name="Genel Ort." fill={COMPARE_GENERAL} fillOpacity={0.5} radius={[4, 4, 0, 0]} label={StudentBarValue} />}
+                  <Bar
+                    dataKey="sonrakiDeneme"
+                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci Net'}
+                    fill={STUDENT_NET}
+                    radius={[4, 4, 0, 0]} label={StudentBarValue}
+                  />
                 </BarChart>
               ) : subjectChartType === 'radar' ? (
                 <RadarChart accessibilityLayer={false} data={subjectCompareData} cx="50%" cy="50%" outerRadius="72%">
@@ -1444,13 +1444,6 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   <PolarAngleAxis dataKey="ders" tick={{ fontSize: 11, fill: '#334155' }} />
                   <PolarRadiusAxis tick={{ fontSize: 10, fill: '#64748B' }} />
                   <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
-                  <Radar
-                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
-                    dataKey="sonrakiDeneme"
-                    stroke={STUDENT_NET}
-                    fill={STUDENT_NET}
-                    fillOpacity={0.35}
-                  />
                   {compareBase && (
                     <Radar
                       name="Önceki Deneme"
@@ -1468,6 +1461,13 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     fillOpacity={0.2}
                   />
                   {subjectCompareData.some(d => d.genelOrt !== null) && <Radar name="Genel Ort." dataKey="genelOrt" stroke={COMPARE_GENERAL} fill={COMPARE_GENERAL} fillOpacity={0.12} />}
+                  <Radar
+                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
+                    dataKey="sonrakiDeneme"
+                    stroke={STUDENT_NET}
+                    fill={STUDENT_NET}
+                    fillOpacity={0.35}
+                  />
                 </RadarChart>
               ) : subjectChartType === 'line' ? (
                 <LineChart accessibilityLayer={false} data={subjectCompareData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
@@ -1475,16 +1475,6 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
                   <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
-                  <Line
-                    type="monotone"
-                    dataKey="sonrakiDeneme"
-                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
-                    stroke={STUDENT_NET}
-                    strokeWidth={3}
-                    dot={{ r: 5 }}
-                  >
-                    <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />
-                  </Line>
                   {compareBase && (
                     <Line
                       type="monotone"
@@ -1513,6 +1503,16 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     strokeDasharray="3 3"
                     dot={false}
                   />
+                  <Line
+                    type="monotone"
+                    dataKey="sonrakiDeneme"
+                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
+                    stroke={STUDENT_NET}
+                    strokeWidth={3}
+                    dot={{ r: 5 }}
+                  >
+                    <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />
+                  </Line>
                 </LineChart>
               ) : subjectChartType === 'area' ? (
                 <AreaChart accessibilityLayer={false} data={subjectCompareData} margin={{ top: 20, right: 16, left: 0, bottom: 4 }}>
@@ -1520,17 +1520,6 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                   <XAxis dataKey="ders" tick={{ fontSize: 11, fill: '#475569' }} />
                   <YAxis width={35} tick={{ fontSize: 11, fill: '#475569' }} />
                   <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
-                  <Area
-                    type="monotone"
-                    dataKey="sonrakiDeneme"
-                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
-                    stroke={STUDENT_NET}
-                    fill={STUDENT_NET}
-                    fillOpacity={0.3}
-                    strokeWidth={2.5}
-                  >
-                    <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />
-                  </Area>
                   {compareBase && (
                     <Area
                       type="monotone"
@@ -1552,6 +1541,17 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
                     strokeWidth={2}
                   />
                   {subjectCompareData.some(d => d.genelOrt !== null) && <Area type="monotone" dataKey="genelOrt" name="Genel Ort." stroke={COMPARE_GENERAL} fill={COMPARE_GENERAL} fillOpacity={0.12} strokeWidth={2} />}
+                  <Area
+                    type="monotone"
+                    dataKey="sonrakiDeneme"
+                    name={compareBase ? 'Sonraki Deneme' : 'Öğrenci'}
+                    stroke={STUDENT_NET}
+                    fill={STUDENT_NET}
+                    fillOpacity={0.3}
+                    strokeWidth={2.5}
+                  >
+                    <LabelList position="top" offset={9} fill="#0f172a" stroke="#fff" strokeWidth={2} paintOrder="stroke" fontSize={10} fontWeight={700} formatter={compactChartNumber} className="student-chart-point-value" />
+                  </Area>
                 </AreaChart>
               ) : (
                 <PieChart accessibilityLayer={false}>
@@ -1579,9 +1579,9 @@ export const StudentDetailView: React.FC<StudentDetailViewProps> = (props) => {
             </ResponsiveContainer>
           </div>
           <ChartValueTable heading="Ders bazlı net karşılaştırması değerleri"
-            columns={compareBase ? ['Önceki', 'Sonraki', 'Okul Ort.', 'Genel Ort.'] : ['Öğrenci', 'Okul Ort.', 'Genel Ort.']}
+            columns={compareBase ? ['Önceki', 'Okul Ort.', 'Genel Ort.', 'Sonraki'] : ['Öğrenci', 'Okul Ort.', 'Genel Ort.']}
             rows={subjectCompareData.map(d => ({ label: d.dersAd, values: [
-              ...(compareBase ? [d.oncekiDeneme] : []), d.sonrakiDeneme, d.okulOrt, d.genelOrt,
+              ...(compareBase ? [d.oncekiDeneme, d.okulOrt, d.genelOrt, d.sonrakiDeneme] : [d.sonrakiDeneme, d.okulOrt, d.genelOrt]),
             ] }))} />
         </section>
       </div>

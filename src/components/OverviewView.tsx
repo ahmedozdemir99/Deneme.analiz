@@ -850,9 +850,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <XAxis dataKey="ders" interval={0} tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
                   <YAxis width={28} tick={{ fontSize: 11, fill: '#475569' }} />
                   <Legend itemSorter={null} wrapperStyle={{ fontSize: '12px' }} />
-                  <Bar dataKey="sonrakiOrt" name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'} fill={SERIES.sonraki} radius={[5, 5, 0, 0]}>
-                    <LabelList dataKey="sonrakiOrt" content={<ClassBarValue />} />
-                  </Bar>
                   {compareExam && (
                     <Bar dataKey="oncekiOrt" name="Önceki Deneme" fill={SERIES.onceki} radius={[5, 5, 0, 0]}>
                       <LabelList dataKey="oncekiOrt" content={<ClassBarValue />} />
@@ -863,6 +860,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <LabelList dataKey="yesilOrt" content={<ClassBarValue />} />
                     </Bar>
                   )}
+                  <Bar dataKey="sonrakiOrt" name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'} fill={SERIES.sonraki} radius={[5, 5, 0, 0]}>
+                    <LabelList dataKey="sonrakiOrt" content={<ClassBarValue />} />
+                  </Bar>
                 </BarChart>
               ) : subjectChartType === 'radar' ? (
                 <RadarChart data={greenData} cx="50%" cy="50%" outerRadius="72%">
@@ -876,13 +876,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
                   />
                   <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Radar
-                    name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
-                    dataKey="sonrakiOrt"
-                    stroke={SERIES.sonraki}
-                    fill={SERIES.sonraki}
-                    fillOpacity={0.35}
-                  />
                   {compareExam && (
                     <Radar
                       name="Önceki Deneme"
@@ -899,6 +892,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     fill={SERIES.genel}
                     fillOpacity={0.2}
                   />}
+                  <Radar
+                    name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
+                    dataKey="sonrakiOrt"
+                    stroke={SERIES.sonraki}
+                    fill={SERIES.sonraki}
+                    fillOpacity={0.35}
+                  />
                 </RadarChart>
               ) : subjectChartType === 'line' ? (
                 <LineChart data={greenData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
@@ -913,14 +913,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
                   />
                   <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Line
-                    type="monotone"
-                    dataKey="sonrakiOrt"
-                    name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
-                    stroke={SERIES.sonraki}
-                    strokeWidth={3}
-                    dot={{ r: 5 }}
-                  />
                   {compareExam && (
                     <Line
                       type="monotone"
@@ -940,6 +932,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     strokeDasharray="4 4"
                     dot={{ r: 4 }}
                   />}
+                  <Line
+                    type="monotone"
+                    dataKey="sonrakiOrt"
+                    name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
+                    stroke={SERIES.sonraki}
+                    strokeWidth={3}
+                    dot={{ r: 5 }}
+                  />
                 </LineChart>
               ) : subjectChartType === 'area' ? (
                 <AreaChart data={greenData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
@@ -954,15 +954,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}
                   />
                   <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Area
-                    type="monotone"
-                    dataKey="sonrakiOrt"
-                    name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
-                    stroke={SERIES.sonraki}
-                    fill={SERIES.sonraki}
-                    fillOpacity={0.3}
-                    strokeWidth={2.5}
-                  />
                   {compareExam && (
                     <Area
                       type="monotone"
@@ -983,6 +974,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     fillOpacity={0.18}
                     strokeWidth={2}
                   />}
+                  <Area
+                    type="monotone"
+                    dataKey="sonrakiOrt"
+                    name={compareExam ? 'Sonraki Deneme' : 'Okul Ort.'}
+                    stroke={SERIES.sonraki}
+                    fill={SERIES.sonraki}
+                    fillOpacity={0.3}
+                    strokeWidth={2.5}
+                  />
                 </AreaChart>
               ) : (
                 <PieChart>
@@ -1018,18 +1018,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <thead>
                 <tr className="border-b border-slate-200">
                   <th scope="col" className="py-1.5 text-left font-semibold text-slate-600">Ders</th>
-                  <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.sonraki }}>{compareExam ? 'Sonraki' : 'Okul Ort.'}</th>
                   {compareExam && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.onceki }}>Önceki</th>}
                   {hasGreen && <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.genel }}>{greenName}</th>}
+                  <th scope="col" className="py-1.5 text-right font-bold" style={{ color: SERIES.sonraki }}>{compareExam ? 'Sonraki' : 'Okul Ort.'}</th>
                 </tr>
               </thead>
               <tbody>
                 {greenData.map((row) => (
                   <tr key={row.ders} className="border-b border-slate-100">
                     <th scope="row" className="py-1.5 text-left font-medium text-slate-700">{row.dersAd}</th>
-                    <td className="py-1.5 text-right">{Number.isFinite(row.sonrakiOrt) ? formatTrNumber(row.sonrakiOrt, 2) : '—'}</td>
                     {compareExam && <td className="py-1.5 text-right">{row.oncekiOrt != null && Number.isFinite(row.oncekiOrt) ? formatTrNumber(row.oncekiOrt, 2) : '—'}</td>}
                     {hasGreen && <td className="py-1.5 text-right">{row.yesilOrt != null ? formatTrNumber(row.yesilOrt, 2) : '—'}</td>}
+                    <td className="py-1.5 text-right">{Number.isFinite(row.sonrakiOrt) ? formatTrNumber(row.sonrakiOrt, 2) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
