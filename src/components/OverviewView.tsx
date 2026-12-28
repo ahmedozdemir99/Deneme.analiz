@@ -230,7 +230,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         className="min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
       >
         {[...sortedExams].reverse().map((exam) => (
-          <option key={exam.id} value={exam.id}>{exam.name} · D{exam.examOrder}</option>
+          <option key={exam.id} value={exam.id}>{exam.name} · D{sortedExams.indexOf(exam) + 1}</option>
         ))}
       </select>
     </label>
@@ -433,7 +433,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 className={overviewPickerStyle}
               >
                 {[...sortedExams].reverse().map((exam) => (
-                  <option key={exam.id} value={exam.id}>{exam.name} · D{exam.examOrder}</option>
+                  <option key={exam.id} value={exam.id}>{exam.name} · D{sortedExams.indexOf(exam) + 1}</option>
                 ))}
               </select>
             </div>
