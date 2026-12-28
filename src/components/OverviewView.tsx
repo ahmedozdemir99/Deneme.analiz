@@ -230,7 +230,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         className="min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
       >
         {[...sortedExams].reverse().map((exam) => (
-          <option key={exam.id} value={exam.id}>{exam.name} · D{exam.examOrder}</option>
+          <option key={exam.id} value={exam.id}>{exam.name} · D{sortedExams.indexOf(exam) + 1}</option>
         ))}
       </select>
     </label>
@@ -433,7 +433,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 className={overviewPickerStyle}
               >
                 {[...sortedExams].reverse().map((exam) => (
-                  <option key={exam.id} value={exam.id}>{exam.name} · D{exam.examOrder}</option>
+                  <option key={exam.id} value={exam.id}>{exam.name} · D{sortedExams.indexOf(exam) + 1}</option>
                 ))}
               </select>
             </div>
@@ -1399,7 +1399,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 key={student.id}
                 type="button"
                 onClick={() => onSelectStudent(student.id)}
-                className="flex w-full items-center justify-between px-5 py-2.5 text-left transition-colors hover:bg-slate-50"
+                className="flex w-full items-center justify-between gap-3 px-5 py-2.5 !text-left transition-colors hover:bg-slate-50"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span
@@ -1448,7 +1448,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   key={student.id}
                   type="button"
                   onClick={() => onSelectStudent(student.id)}
-                  className="flex w-full items-center justify-between px-5 py-2.5 text-left transition-colors hover:bg-slate-50"
+                  className="flex w-full items-center justify-between gap-3 px-5 py-2.5 !text-left transition-colors hover:bg-slate-50"
                 >
                   <div>
                     <div className="text-sm font-semibold text-slate-900">{student.name}</div>
