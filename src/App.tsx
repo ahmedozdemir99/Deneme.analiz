@@ -362,22 +362,26 @@ export default function App() {
 
   if (role === 'error') {
     return (
-      <main className="mx-auto mt-12 max-w-sm space-y-4 rounded-xl border bg-white p-5 text-sm">
+      <main className="mx-4 mt-12 space-y-4 rounded-xl border bg-white p-5 text-center text-sm sm:mx-auto sm:max-w-sm">
       <p role="alert">{access?.role === 'error' ? access.message : 'Hesap yetkisi doğrulanamadı.'}</p>
       {googleUser.email && <p className="break-all text-xs text-slate-600">Açık Google hesabı: {googleUser.email}</p>}
-      <button type="button" onClick={refreshAccess} className="mr-3 min-h-11 rounded-lg border px-3 py-2">Yeniden dene</button>
-      <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
+      <div className="grid grid-cols-2 gap-3">
+        <button type="button" onClick={refreshAccess} className="min-h-11 rounded-lg border px-3 py-2">Yeniden dene</button>
+        <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
+      </div>
       </main>
     );
   }
   if (role === 'student') {
     return (
-      <main className="mx-auto mt-12 max-w-sm space-y-3 rounded-xl border bg-white p-5 text-sm">
+      <main className="mx-4 mt-12 space-y-3 rounded-xl border bg-white p-5 text-center text-sm sm:mx-auto sm:max-w-sm">
         <h1 className="text-lg font-bold">Yalnızca öğretmen erişimi</h1>
         <p>Öğrenci sonuçları bu uygulamada görüntülenmez. Öğretmeniniz sonucu PDF veya çıktı olarak paylaşabilir.</p>
         <p className="text-slate-600">Öğretmenseniz yöneticiden onay isteyin.</p>
-        <button type="button" onClick={refreshAccess} className="mr-3 min-h-11 rounded-lg border px-3 py-2">Onayı kontrol et</button>
-        <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
+        <div className="grid grid-cols-2 gap-3">
+          <button type="button" onClick={refreshAccess} className="min-h-11 rounded-lg border px-3 py-2">Onayı kontrol et</button>
+          <button type="button" onClick={() => void cloud.signOutFromCloud()} className="min-h-11 rounded-lg border px-3 py-2">Çıkış yap</button>
+        </div>
       </main>
     );
   }
