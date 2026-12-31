@@ -28,7 +28,7 @@ import {
 } from './utils/storage';
 import { SchoolWeaknessView, warmSchoolWeakness } from './components/lazySchoolWeakness';
 import { StudentCardsView } from './components/StudentCardsView';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { CloudBackupControl } from './components/CloudBackupControl';
 import { useCloudBackup } from './hooks/useCloudBackup';
 import { useViewPreference } from './hooks/useViewPreference';
@@ -426,7 +426,6 @@ export default function App() {
                 archive={archive}
                 canExportSummary={!!googleUser && (role === 'teacher' || role === 'admin')}
               />
-              <PWAInstallButton />
               <button type="button"
                 onClick={() => setScan({ loaded: true, open: true })}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 px-2 sm:w-auto py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:px-3">
